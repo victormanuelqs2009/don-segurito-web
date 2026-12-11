@@ -31,7 +31,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           <span className="font-bold text-gray-900">Don Segurito</span>
           <span className="ml-auto truncate text-xs text-gray-500">{usuario.nombre}</span>
         </header>
-        <main className="pb-barra mx-auto max-w-5xl px-4 py-4 md:px-8 md:py-8 md:pb-8">{children}</main>
+        <main className="pb-barra mx-auto max-w-[1800px] px-4 py-4 md:px-8 md:py-8 md:pb-8">{children}</main>
       </div>
 
       <BarraInferior />
