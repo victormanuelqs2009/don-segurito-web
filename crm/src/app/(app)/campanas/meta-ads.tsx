@@ -3,7 +3,7 @@
 import { useState, useTransition } from "react";
 import { formatoFechaHora } from "@/lib/formato";
 import { claseBotonSecundario, MensajeError, MensajeOk } from "@/components/ui";
-import { sincronizarMetaAhora } from "./actions";
+import { sincronizarMetaAhora } from "../finanzas/actions";
 
 export type UltimaSync = {
   created_at: string;

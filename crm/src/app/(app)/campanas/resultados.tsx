@@ -424,7 +424,7 @@ export function Resultados({
 
           {vista === "app" ? (
             <>
-              <Tabla columnas={colsApp} filas={filasApp} clave={(f) => f.campana_id ?? "sin"} vacio="No hay leads, ventas ni inversión este mes." conTotal />
+              <Tabla columnas={colsApp} filas={filasApp} clave={(f) => f.campana_id ?? "sin"} vacio="No hay leads, ventas ni inversión en este periodo." conTotal />
               <p className="mt-3 text-xs text-gray-500">
                 Conversaciones y costo por conversación vienen de Meta; leads y ventas, de las órdenes de la app. Cada campaña de Meta aparece sola aquí con su
                 mismo nombre. ROAS = ingresos ÷ inversión (verde ≥ 3x, ámbar 1–3x, rojo &lt; 1x).
@@ -436,7 +436,7 @@ export function Resultados({
                 columnas={colsMeta}
                 filas={filasMeta}
                 clave={(f) => f.meta_id}
-                vacio={metaConectado ? "Meta no reporta inversión este mes." : "Meta Ads no está conectado todavía."}
+                vacio={metaConectado ? "Meta no reporta inversión en este periodo." : "Meta Ads no está conectado todavía."}
                 conTotal
               />
               <p className="mt-3 text-xs text-gray-500">
@@ -448,9 +448,9 @@ export function Resultados({
       )}
 
       {pestana === "ventas" && (
-        <Tabla columnas={colsVentas} filas={filasVentas} clave={(f) => f.id} vacio="No hay órdenes cobradas este mes." conTotal />
+        <Tabla columnas={colsVentas} filas={filasVentas} clave={(f) => f.id} vacio="No hay órdenes cobradas en este periodo." conTotal />
       )}
-      {pestana === "leads" && <Tabla columnas={colsLeads} filas={filasLeads} clave={(f) => f.id} vacio="No hay leads este mes." />}
+      {pestana === "leads" && <Tabla columnas={colsLeads} filas={filasLeads} clave={(f) => f.id} vacio="No hay leads en este periodo." />}
     </section>
   );
 }

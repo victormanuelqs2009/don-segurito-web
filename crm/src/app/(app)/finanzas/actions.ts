@@ -36,6 +36,7 @@ export async function crearGasto(_prev: EstadoGasto, formData: FormData): Promis
   });
   if (error) return { error: mensajeDeErrorDb(error) };
   revalidatePath("/finanzas");
+  revalidatePath("/campanas");
   return { ok: "Gasto registrado." };
 }
 
@@ -46,6 +47,7 @@ export async function borrarGasto(id: string): Promise<EstadoGasto> {
   if (error) return { error: mensajeDeErrorDb(error) };
   if (!count) return { error: "No se pudo borrar (los gastos traídos de Meta no se borran a mano)." };
   revalidatePath("/finanzas");
+  revalidatePath("/campanas");
   return {};
 }
 
@@ -56,6 +58,7 @@ export async function sincronizarMetaAhora(): Promise<{ ok: boolean; mensaje: st
   }
   const r = await sincronizarMeta(await createClient(), "manual");
   revalidatePath("/finanzas");
+  revalidatePath("/campanas");
   return r;
 }
 
@@ -70,5 +73,6 @@ export async function vincularMeta(
   const { error } = await supabase.rpc("vincular_meta", { p_nivel: nivel, p_meta_id: metaId, p_campana_id: campanaId });
   if (error) return { error: mensajeDeErrorDb(error) };
   revalidatePath("/finanzas");
+  revalidatePath("/campanas");
   return {};
 }
