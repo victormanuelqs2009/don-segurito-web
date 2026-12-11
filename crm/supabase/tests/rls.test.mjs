@@ -555,18 +555,27 @@ describe("meta ads", () => {
     c.query("select coalesce(sum(g.valor),0)::int v from gastos g join campanas c on c.id = g.campana_id where g.origen='meta_api' and c.nombre = $1", [nombre]).then((r) => r.rows[0].v);
   const sinVincular = (c) => c.query("select coalesce(sum(valor),0)::int v from gastos where origen='meta_api' and campana_id is null").then((r) => r.rows[0].v);
 
-  test("sincroniza por anuncio: vincula solo por nombre igual y no crea campañas", async () => {
+  test("sincroniza por anuncio: vincula por nombre igual y crea solas las campañas nuevas", async () => {
     await as(ids.admin, async (c) => {
       const antes = await count(c, "select count(*) n from campanas");
       const r = (await sync(c)).rows[0];
       assert.equal(r.filas, 4);
-      assert.equal(await count(c, "select count(*) n from campanas"), antes);
+      assert.equal(r.campanas_nuevas, 1);
+      assert.equal(await count(c, "select count(*) n from campanas"), antes + 1);
+      assert.equal(await count(c, "select count(*) n from campanas where nombre = 'WA | Mix' and meta_campaign_id = 'cmp-mix'"), 1);
       assert.equal(await pautaDe(c, "Nevera que no enfría"), 7000);
-      assert.equal(await sinVincular(c), 10000 + 20000 + 5000);
+      assert.equal(await pautaDe(c, "WA | Mix"), 10000 + 20000 + 5000);
+      assert.equal(await sinVincular(c), 0);
       // Repetir no duplica
+      const r2 = (await sync(c)).rows[0];
+      assert.equal(r2.campanas_nuevas, 0);
+      assert.equal(await pautaDe(c, "WA | Mix"), 35000);
+      assert.equal(await count(c, "select count(*) n from meta_gasto_anuncio"), 4);
+      // Si el admin la desvincula a propósito, no se vuelve a crear ni a vincular
+      await c.query("select vincular_meta('campaign', 'cmp-mix', null)");
       await sync(c);
       assert.equal(await sinVincular(c), 35000);
-      assert.equal(await count(c, "select count(*) n from meta_gasto_anuncio"), 4);
+      assert.equal(await count(c, "select count(*) n from campanas where nombre = 'WA | Mix'"), 1);
     });
   });
 
@@ -612,7 +621,7 @@ describe("meta ads", () => {
       // Conversaciones llegan a la campaña de la app vinculada
       const fin = (await c.query("select * from finanzas_por_campana('2026-12-01', '2026-12-31')")).rows;
       assert.equal(Number(fin.find((f) => f.nombre === "Nevera que no enfría").conversaciones), 3);
-      assert.equal(Number(fin.find((f) => f.campana_id === null).conversaciones), 9);
+      assert.equal(Number(fin.find((f) => f.nombre === "WA | Mix").conversaciones), 9);
     });
     await assert.rejects(as(ids.tec1, (c) => c.query("select registrar_alcance_meta('[]'::jsonb)")), /administrador/);
   });

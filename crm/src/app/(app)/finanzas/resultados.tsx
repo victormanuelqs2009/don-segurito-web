@@ -1,11 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState, useTransition } from "react";
+import { useMemo, useState } from "react";
 import { etapaInfo, formatoCOP, formatoFechaHora, formatoPorcentaje, PLATAFORMAS } from "@/lib/formato";
 import type { Etapa, Plataforma } from "@/lib/tipos";
-import { MensajeError } from "@/components/ui";
-import { vincularMeta } from "./actions";
 
 export type FilaCampana = {
   campana_id: string | null;
@@ -178,7 +176,6 @@ export function Resultados({
   meta,
   ventas,
   leads,
-  opciones,
   metaConectado,
 }: {
   mes: string;
@@ -186,16 +183,12 @@ export function Resultados({
   meta: Record<NivelMeta, FilaMeta[]>;
   ventas: Venta[];
   leads: Lead[];
-  opciones: { id: string; nombre: string }[];
   metaConectado: boolean;
 }) {
   const [pestana, setPestana] = useState<"rendimiento" | "ventas" | "leads">("rendimiento");
   const [vista, setVista] = useState<"app" | NivelMeta>("app");
   const [buscar, setBuscar] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [vinculando, startVincular] = useTransition();
 
-  const nombreCampana = useMemo(() => new Map(opciones.map((o) => [o.id, o.nombre])), [opciones]);
   const coincide = (...textos: (string | null | undefined)[]) => {
     const q = buscar.trim().toLowerCase();
     return !q || textos.some((t) => t?.toLowerCase().includes(q));
@@ -208,9 +201,9 @@ export function Resultados({
       valor: (f) => f.nombre,
       mostrar: (f) => (
         <div>
-          <p className="font-medium text-gray-900">{f.campana_id ? f.nombre : "Sin campaña / sin vincular"}</p>
+          <p className="font-medium text-gray-900">{f.campana_id ? f.nombre : "Sin campaña"}</p>
           <p className="text-xs text-gray-500">
-            {f.plataforma ? PLATAFORMAS[f.plataforma] : "Leads sin campaña y pauta de Meta sin vincular"}
+            {f.plataforma ? PLATAFORMAS[f.plataforma] : "Leads sin campaña"}
             {f.activa === false ? " · inactiva" : ""}
           </p>
         </div>
@@ -283,11 +276,6 @@ export function Resultados({
 
   // --- Rendimiento por campaña / conjunto / anuncio de Meta ---
   const nivel = vista === "app" ? "campaign" : vista;
-  const vincular = (metaId: string, campanaId: string) =>
-    startVincular(async () => {
-      const r = await vincularMeta(nivel, metaId, campanaId || null);
-      setError(r.error ?? null);
-    });
   const colsMeta: Columna<FilaMeta>[] = [
     {
       titulo: NIVELES.find((x) => x.valor === nivel)!.nombre,
@@ -335,31 +323,6 @@ export function Resultados({
       mostrar: (f) => cop(div(n(f.inversion), n(f.conversaciones))),
       total: (r) => cop(div(sumar(r, (f) => n(f.inversion)), sumar(r, (f) => n(f.conversaciones)))),
     },
-    {
-      titulo: "Vinculada a (campaña de la app)",
-      valor: (f) => (f.campana_id ? nombreCampana.get(f.campana_id) : null) ?? null,
-      mostrar: (f) => (
-        <div className="min-w-[220px]">
-          <select
-            aria-label={`Vincular ${f.nombre ?? f.meta_id}`}
-            className="w-full rounded-lg border border-gray-300 bg-white px-2 py-1.5 text-sm"
-            value={f.campana_id ?? ""}
-            disabled={vinculando}
-            onChange={(e) => vincular(f.meta_id, e.target.value)}
-          >
-            <option value="">
-              {f.campana_heredada_id ? `Igual que arriba (${nombreCampana.get(f.campana_heredada_id) ?? "…"})` : "Sin vincular"}
-            </option>
-            {opciones.map((o) => (
-              <option key={o.id} value={o.id}>
-                {o.nombre}
-              </option>
-            ))}
-          </select>
-          {!f.campana_id && !f.campana_heredada_id && <p className="mt-0.5 text-xs text-amber-700">Su inversión no cuenta en ninguna campaña</p>}
-        </div>
-      ),
-    },
   ];
   const filasMeta = meta[nivel].filter((f) => coincide(f.nombre, f.campana_meta_nombre, f.conjunto_nombre));
 
@@ -403,7 +366,6 @@ export function Resultados({
       { titulo: "Clics", valor: (f: FilaMeta) => n(f.clics) },
       { titulo: "Conversaciones", valor: (f: FilaMeta) => n(f.conversaciones) },
       { titulo: "Costo por conversación", valor: (f: FilaMeta) => div(n(f.inversion), n(f.conversaciones)) },
-      { titulo: "Vinculada a", valor: (f: FilaMeta) => nombreCampana.get(f.campana_id ?? f.campana_heredada_id ?? "") ?? "" },
     ];
     descargarCsv(`meta-${nivel}-${mes}.csv`, quitar(cols as Columna<FilaMeta>[]), filasMeta);
   };
@@ -462,13 +424,12 @@ export function Resultados({
             <>
               <Tabla columnas={colsApp} filas={filasApp} clave={(f) => f.campana_id ?? "sin"} vacio="No hay leads, ventas ni inversión este mes." conTotal />
               <p className="mt-3 text-xs text-gray-500">
-                Conversaciones y costo por conversación vienen de Meta; leads y ventas, de las órdenes de la app. La inversión de Meta llega a cada campaña según lo que vincules en
-                “Meta: Campaña / Conjunto / Anuncio”. ROAS = ingresos ÷ inversión (verde ≥ 3x, ámbar 1–3x, rojo &lt; 1x).
+                Conversaciones y costo por conversación vienen de Meta; leads y ventas, de las órdenes de la app. Cada campaña de Meta aparece sola aquí con su
+                mismo nombre. ROAS = ingresos ÷ inversión (verde ≥ 3x, ámbar 1–3x, rojo &lt; 1x).
               </p>
             </>
           ) : (
             <>
-              <MensajeError error={error} />
               <Tabla
                 columnas={colsMeta}
                 filas={filasMeta}
@@ -477,8 +438,7 @@ export function Resultados({
                 conTotal
               />
               <p className="mt-3 text-xs text-gray-500">
-                Vincula cada campaña, conjunto o anuncio de Meta con la campaña de la app a la que llegan sus leads (la del mensaje de WhatsApp). Gana el
-                vínculo más específico: anuncio, luego conjunto, luego campaña. “Igual que arriba” usa el vínculo de su conjunto o campaña. El alcance aparece cuando ves un mes completo.
+                Datos que reporta Meta. El alcance aparece cuando ves un mes completo.
               </p>
             </>
           )}

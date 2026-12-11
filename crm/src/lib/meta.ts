@@ -215,7 +215,9 @@ export async function sincronizarMeta(supabase: SupabaseClient, origen: "manual"
     }
     return {
       ok: true,
-      mensaje: `Listo: ${data?.filas ?? 0} registros por anuncio y ${conversaciones} conversaciones desde el ${desde}.${avisoAlcance}`,
+      mensaje: `Listo: ${data?.filas ?? 0} registros por anuncio y ${conversaciones} conversaciones desde el ${desde}.${
+        data?.campanas_nuevas ? ` Campañas nuevas creadas: ${data.campanas_nuevas}.` : ""
+      }${avisoAlcance}`,
     };
   } catch (e) {
     const mensaje = e instanceof ErrorMeta ? e.message : "Error inesperado al sincronizar con Meta.";
