@@ -538,32 +538,58 @@ describe("finanzas", () => {
 });
 
 describe("meta ads", () => {
-  const filas = (valor) =>
+  // Campaña "WA | Mix" con un conjunto y dos anuncios; otra campaña con el mismo nombre que una de la app.
+  const fila = (ad, adset, campaign, campaign_name, fecha, valor) => ({
+    campaign_id: campaign, campaign_name, adset_id: adset, adset_name: `Conjunto ${adset}`, ad_id: ad, ad_name: `Anuncio ${ad}`, fecha, valor,
+  });
+  const datos = (v1 = 10000) =>
     JSON.stringify([
-      { campaign_id: "120200001", campaign_name: "Nevera que no enfría", fecha: "2026-12-05", valor },
-      { campaign_id: "120200002", campaign_name: "Campaña nueva de Meta", fecha: "2026-12-05", valor: 15000.4 },
+      fila("ad-lav", "set-1", "cmp-mix", "WA | Mix", "2026-12-05", v1),
+      fila("ad-nev", "set-1", "cmp-mix", "WA | Mix", "2026-12-05", 20000.4),
+      fila("ad-nev", "set-1", "cmp-mix", "WA | Mix", "2026-12-06", 5000),
+      fila("ad-x", "set-2", "cmp-nev", "Nevera que no enfría", "2026-12-06", 7000),
     ]);
+  const sync = (c, d = datos()) => c.query("select * from registrar_gasto_meta($1::jsonb, '2026-12-01', '2026-12-06')", [d]);
+  const pautaDe = (c, nombre) =>
+    c.query("select coalesce(sum(g.valor),0)::int v from gastos g join campanas c on c.id = g.campana_id where g.origen='meta_api' and c.nombre = $1", [nombre]).then((r) => r.rows[0].v);
+  const sinVincular = (c) => c.query("select coalesce(sum(valor),0)::int v from gastos where origen='meta_api' and campana_id is null").then((r) => r.rows[0].v);
 
-  test("el admin sincroniza: enlaza por nombre, crea las que faltan y no duplica", async () => {
+  test("sincroniza por anuncio: vincula solo por nombre igual y no crea campañas", async () => {
     await as(ids.admin, async (c) => {
-      const r = (await c.query("select * from registrar_gasto_meta($1::jsonb, '2026-12-01', '2026-12-05')", [filas(42000)])).rows[0];
-      assert.equal(r.filas, 2);
-      assert.equal(r.campanas_nuevas, 1);
-      const nevera = (await c.query("select meta_campaign_id from campanas where nombre = 'Nevera que no enfría'")).rows[0];
-      assert.equal(nevera.meta_campaign_id, "120200001");
-      // Repetir con otro valor actualiza, no duplica
-      const r2 = (await c.query("select * from registrar_gasto_meta($1::jsonb, '2026-12-01', '2026-12-05')", [filas(50000)])).rows[0];
-      assert.equal(r2.campanas_nuevas, 0);
-      const g = (await c.query("select valor, categoria, campana_id is not null enlazado from gastos where external_id = '120200001:2026-12-05'")).rows;
-      assert.equal(g.length, 1);
-      assert.equal(g[0].valor, 50000);
-      assert.equal(g[0].categoria, "pauta");
-      assert.ok(g[0].enlazado);
-      assert.equal(await count(c, "select count(*) n from gastos where external_id = '120200002:2026-12-05' and valor = 15000"), 1);
-      assert.equal(await count(c, "select count(*) n from sincronizaciones_meta where ok"), 2);
-      // Gasto en cero lo quita
-      await c.query("select * from registrar_gasto_meta($1::jsonb, '2026-12-01', '2026-12-05')", [filas(0)]);
-      assert.equal(await count(c, "select count(*) n from gastos where external_id = '120200001:2026-12-05'"), 0);
+      const antes = await count(c, "select count(*) n from campanas");
+      const r = (await sync(c)).rows[0];
+      assert.equal(r.filas, 4);
+      assert.equal(await count(c, "select count(*) n from campanas"), antes);
+      assert.equal(await pautaDe(c, "Nevera que no enfría"), 7000);
+      assert.equal(await sinVincular(c), 10000 + 20000 + 5000);
+      // Repetir no duplica
+      await sync(c);
+      assert.equal(await sinVincular(c), 35000);
+      assert.equal(await count(c, "select count(*) n from meta_gasto_anuncio"), 4);
+    });
+  });
+
+  test("vincular: el anuncio gana sobre el conjunto y la campaña", async () => {
+    await as(ids.admin, async (c) => {
+      await sync(c);
+      await c.query("select vincular_meta('campaign', 'cmp-mix', (select id from campanas where nombre = 'Lavadoras a domicilio'))");
+      assert.equal(await sinVincular(c), 0);
+      const lavAntes = await pautaDe(c, "Lavadoras a domicilio");
+      await c.query("select vincular_meta('ad', 'ad-nev', (select id from campanas where nombre = 'Nevera que no enfría'))");
+      assert.equal(await pautaDe(c, "Nevera que no enfría"), 7000 + 20000 + 5000);
+      assert.equal(await pautaDe(c, "Lavadoras a domicilio"), lavAntes - 25000);
+      const porAnuncio = (await c.query("select * from meta_por_nivel('2026-12-01', '2026-12-06', 'ad')")).rows;
+      const nev = porAnuncio.find((f) => f.meta_id === "ad-nev");
+      assert.equal(Number(nev.inversion), 25000);
+      assert.equal(nev.dias, 2);
+      assert.ok(nev.campana_id);
+      assert.ok(porAnuncio.find((f) => f.meta_id === "ad-lav").campana_heredada_id);
+      // Desvincular el anuncio devuelve su gasto a la campaña
+      await c.query("select vincular_meta('ad', 'ad-nev', null)");
+      assert.equal(await pautaDe(c, "Nevera que no enfría"), 7000);
+      // Un gasto que baja a 0 desaparece al volver a sincronizar
+      await sync(c, datos(0));
+      assert.equal(await count(c, "select count(*) n from meta_gasto_anuncio where ad_id = 'ad-lav'"), 0);
     });
   });
 
@@ -573,8 +599,8 @@ describe("meta ads", () => {
       await client.query("begin");
       await client.query("set local role service_role");
       await client.query("select set_config('request.jwt.claims', $1, true)", [JSON.stringify({ role: "service_role" })]);
-      const r = (await client.query("select * from registrar_gasto_meta($1::jsonb, '2026-12-01', '2026-12-05', 'automatica')", [filas(1000)])).rows[0];
-      assert.equal(r.filas, 2);
+      const r = (await client.query("select * from registrar_gasto_meta($1::jsonb, '2026-12-01', '2026-12-06', 'automatica')", [datos()])).rows[0];
+      assert.equal(r.filas, 4);
       await client.query("select registrar_error_meta('Token vencido', 'automatica')");
     } finally {
       await client.query("rollback");
@@ -582,11 +608,17 @@ describe("meta ads", () => {
     }
   });
 
-  test("ni técnicos ni anónimos pueden sincronizar ni ver el historial", async () => {
-    await assert.rejects(as(ids.tec1, (c) => c.query("select * from registrar_gasto_meta($1::jsonb, '2026-12-01', '2026-12-05')", [filas(1)])), /administrador/);
+  test("ni técnicos ni anónimos pueden sincronizar, vincular ni ver Meta", async () => {
+    await assert.rejects(as(ids.tec1, (c) => sync(c)), /administrador/);
     await assert.rejects(as(ids.tec1, (c) => c.query("select registrar_error_meta('x')")), /administrador/);
-    await assert.rejects(as(null, (c) => c.query("select * from registrar_gasto_meta($1::jsonb, '2026-12-01', '2026-12-05')", [filas(1)])), /permission denied/);
-    await as(ids.tec1, async (c) => assert.equal(await count(c, "select count(*) n from sincronizaciones_meta"), 0));
+    await assert.rejects(as(ids.tec1, (c) => c.query("select vincular_meta('ad', 'x', null)")), /administrador/);
+    await assert.rejects(as(ids.tec1, (c) => c.query("select * from meta_por_nivel('2026-12-01', '2026-12-06', 'ad')")), /administrador/);
+    await assert.rejects(as(null, (c) => sync(c)), /permission denied/);
+    await as(ids.tec1, async (c) => {
+      assert.equal(await count(c, "select count(*) n from sincronizaciones_meta"), 0);
+      assert.equal(await count(c, "select count(*) n from meta_gasto_anuncio"), 0);
+      assert.equal(await count(c, "select count(*) n from campana_meta"), 0);
+    });
   });
 });
 
