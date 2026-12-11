@@ -17,6 +17,10 @@ const VERSION_POR_DEFECTO = "v26.0";
 export interface FilaGastoMeta {
   campaign_id: string;
   campaign_name: string;
+  adset_id: string;
+  adset_name: string;
+  ad_id: string;
+  ad_name: string;
   fecha: string;
   valor: number;
 }
@@ -81,7 +85,7 @@ export function rangoSincronizacion(hoy = hoyBogota()) {
   return { desde: `${sumarMeses(hoy.slice(0, 7), -1)}-01`, hasta: hoy };
 }
 
-/** Pide a Meta el gasto diario por campaña. */
+/** Pide a Meta el gasto diario por anuncio (con su conjunto y campaña). */
 export async function traerGastoMeta(desde: string, hasta: string): Promise<FilaGastoMeta[]> {
   const cfg = metaConfig();
   if (!cfg) throw new ErrorMeta("Meta Ads no está configurado (faltan META_ACCESS_TOKEN o META_AD_ACCOUNT_ID).");
@@ -94,8 +98,8 @@ export async function traerGastoMeta(desde: string, hasta: string): Promise<Fila
   }
 
   const params = new URLSearchParams({
-    level: "campaign",
-    fields: "campaign_id,campaign_name,spend",
+    level: "ad",
+    fields: "campaign_id,campaign_name,adset_id,adset_name,ad_id,ad_name,spend",
     time_increment: "1",
     time_range: JSON.stringify({ since: desde, until: hasta }),
     limit: "500",
@@ -104,11 +108,16 @@ export async function traerGastoMeta(desde: string, hasta: string): Promise<Fila
   const filas: FilaGastoMeta[] = [];
   for (let pagina = 0; url && pagina < 50; pagina++) {
     const r: RespuestaMeta = await pedir(url);
-    for (const d of (r.data ?? []) as { campaign_id?: string; campaign_name?: string; spend?: string; date_start?: string }[]) {
+    type Dato = Partial<Record<"campaign_id" | "campaign_name" | "adset_id" | "adset_name" | "ad_id" | "ad_name" | "spend" | "date_start", string>>;
+    for (const d of (r.data ?? []) as Dato[]) {
       if (!d.campaign_id || !d.date_start) continue;
       filas.push({
         campaign_id: d.campaign_id,
         campaign_name: d.campaign_name ?? "",
+        adset_id: d.adset_id ?? d.campaign_id,
+        adset_name: d.adset_name ?? d.campaign_name ?? "",
+        ad_id: d.ad_id ?? d.adset_id ?? d.campaign_id,
+        ad_name: d.ad_name ?? d.adset_name ?? d.campaign_name ?? "",
         fecha: d.date_start,
         valor: Math.round(Number(d.spend ?? 0)) || 0,
       });
@@ -135,9 +144,7 @@ export async function sincronizarMeta(supabase: SupabaseClient, origen: "manual"
       .rpc("registrar_gasto_meta", { p_filas: filas, p_desde: desde, p_hasta: hasta, p_origen: origen })
       .single<{ filas: number; campanas_nuevas: number }>();
     if (error) throw new ErrorMeta(`No se pudo guardar en la base de datos: ${error.message}`);
-    const n = data?.campanas_nuevas ?? 0;
-    const nuevas = n === 1 ? " Se creó 1 campaña nueva." : n > 1 ? ` Se crearon ${n} campañas nuevas.` : "";
-    return { ok: true, mensaje: `Listo: ${data?.filas ?? 0} días de gasto actualizados.${nuevas}` };
+    return { ok: true, mensaje: `Listo: ${data?.filas ?? 0} registros de gasto por anuncio actualizados.` };
   } catch (e) {
     const mensaje = e instanceof ErrorMeta ? e.message : "Error inesperado al sincronizar con Meta.";
     await supabase.rpc("registrar_error_meta", { p_mensaje: mensaje, p_origen: origen });
