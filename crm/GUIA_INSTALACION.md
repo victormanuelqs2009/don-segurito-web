@@ -182,9 +182,12 @@ Luego **Deployments → ⋯ en el último → Redeploy**.
 
 1. En la app, **Finanzas → Meta Ads → Sincronizar ahora**. Debe decir
    "Listo: N días de gasto actualizados".
-2. Las campañas de Meta se enlazan solas con las de la app que tengan **el mismo
-   nombre**. Si no hay una igual, la app la crea. Para que una campaña quede
-   bien enlazada, ponle en la app el mismo nombre que tiene en Meta.
+2. Vincula Meta con tus campañas: en **Finanzas → Resultados → Meta: Campaña /
+   Conjunto / Anuncio**, en cada fila elige en "Vinculada a" la campaña de la
+   app a la que llegan esos leads (la del mensaje de WhatsApp). Si cada anuncio
+   tiene su propio mensaje, vincula cada anuncio; si no, basta con la campaña.
+   Lo que quede "Sin vincular" no suma a ninguna campaña. (Si una campaña de
+   Meta se llama igual que una de la app, se vinculan solas.)
 3. Desde ese momento **no registres a mano la pauta de Meta** (se contaría dos
    veces). Si ya habías anotado a mano recargas de Meta de este mes o del
    anterior, bórralas en Finanzas.
