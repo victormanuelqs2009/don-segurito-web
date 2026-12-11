@@ -1,5 +1,6 @@
 "use server";
 
+import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireAdmin } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
@@ -39,5 +40,6 @@ export async function crearLead(_prev: EstadoLead, formData: FormData): Promise<
     .single<{ orden_id: string; cliente_id: string; cliente_existia: boolean }>();
 
   if (error || !data) return { error: mensajeDeErrorDb(error), valores: v };
+  revalidatePath("/", "layout");
   redirect(`/ordenes/${data.orden_id}?aviso=${data.cliente_existia ? "lead-cliente-existente" : "lead-creado"}`);
 }
