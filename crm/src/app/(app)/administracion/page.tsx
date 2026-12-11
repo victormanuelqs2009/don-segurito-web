@@ -5,17 +5,27 @@ import { PLATAFORMAS } from "@/lib/formato";
 import type { Campana } from "@/lib/tipos";
 import { Tarjeta } from "@/components/ui";
 import { FormCampana } from "./formulario-campana";
+import { FormTecnico, FormUsuario, type TecnicoAdmin, type UsuarioAdmin } from "./formularios-equipo";
 
 export const metadata: Metadata = { title: "Administración" };
 
 export default async function AdministracionPage() {
-  await requireAdmin();
+  const yo = await requireAdmin();
   const supabase = await createClient();
-  const [{ data: campanas }, { data: config }, { data: leads }] = await Promise.all([
+  const [{ data: campanas }, { data: config }, { data: leads }, { data: tecnicos }, { data: usuarios }] = await Promise.all([
     supabase.from("campanas").select("id, nombre, plataforma, mensaje_whatsapp, activa").order("activa", { ascending: false }).order("nombre").returns<Campana[]>(),
     supabase.from("configuracion_negocio").select("telefono_whatsapp").eq("id", 1).maybeSingle(),
     supabase.from("ordenes").select("campana_id"),
+    supabase
+      .from("tecnicos")
+      .select("id, nombre, telefono, color, tipo_comision, valor_comision, profile_id, activo")
+      .order("activo", { ascending: false })
+      .order("nombre")
+      .returns<TecnicoAdmin[]>(),
+    supabase.from("profiles").select("id, nombre, email, rol, activo").order("rol").order("nombre").returns<UsuarioAdmin[]>(),
   ]);
+  const enlazados = new Set((tecnicos ?? []).map((t) => t.profile_id).filter(Boolean));
+  const usuariosLibres = (u: string | null) => (usuarios ?? []).filter((x) => x.id !== yo.id && x.rol !== "admin" && (!enlazados.has(x.id) || x.id === u));
   const telefono = config?.telefono_whatsapp ?? "573226145318";
   const conteo = new Map<string, number>();
   for (const o of leads ?? []) if (o.campana_id) conteo.set(o.campana_id, (conteo.get(o.campana_id) ?? 0) + 1);
@@ -60,7 +70,57 @@ export default async function AdministracionPage() {
       </Tarjeta>
 
       <Tarjeta titulo="Técnicos">
-        <p className="text-sm text-gray-500">Crear y editar técnicos (comisión, color, usuario) llega en la Fase 3.</p>
+        <ul className="mb-4 divide-y divide-gray-100">
+          {(tecnicos ?? []).map((t) => (
+            <li key={t.id}>
+              <details className="py-2.5">
+                <summary className="flex cursor-pointer list-none items-center gap-3">
+                  <span className="h-3 w-3 shrink-0 rounded-full" style={{ background: t.color }} />
+                  <div className="min-w-0 flex-1">
+                    <p className={`truncate font-semibold ${t.activo ? "text-gray-900" : "text-gray-400"}`}>
+                      {t.nombre} {!t.activo && <span className="text-xs font-normal">(inactivo)</span>}
+                    </p>
+                    <p className="truncate text-xs text-gray-500">
+                      Comisión:{" "}
+                      {t.tipo_comision === "porcentaje_mano_obra"
+                        ? `${t.valor_comision}% de la mano de obra`
+                        : `$ ${t.valor_comision.toLocaleString("es-CO")} por orden`}
+                      {" · "}
+                      {t.profile_id ? (usuarios ?? []).find((u) => u.id === t.profile_id)?.email ?? "con usuario" : "sin usuario"}
+                    </p>
+                  </div>
+                  <span className="shrink-0 text-sm text-marca">Editar</span>
+                </summary>
+                <div className="mt-3">
+                  <FormTecnico tecnico={t} usuarios={usuariosLibres(t.profile_id)} />
+                </div>
+              </details>
+            </li>
+          ))}
+        </ul>
+        <details className="rounded-xl border border-dashed border-gray-300 p-3">
+          <summary className="cursor-pointer font-semibold text-marca">+ Nuevo técnico</summary>
+          <div className="mt-3">
+            <FormTecnico usuarios={usuariosLibres(null)} />
+          </div>
+        </details>
+      </Tarjeta>
+
+      <Tarjeta titulo="Usuarios">
+        <p className="mb-3 text-xs text-gray-500">
+          Los usuarios se crean en Supabase (Authentication → Users → Add user, con Auto Confirm). Aparecen aquí
+          automáticamente; luego enlázalos a un técnico o hazlos administradores.
+        </p>
+        <ul className="divide-y divide-gray-100">
+          {(usuarios ?? []).map((u) => (
+            <li key={u.id} className="py-3">
+              <p className="mb-2 text-sm font-medium text-gray-900">
+                {u.email ?? "(sin correo)"} {u.id === yo.id && <span className="text-xs text-gray-500">(tú)</span>}
+              </p>
+              <FormUsuario usuario={u} esYo={u.id === yo.id} />
+            </li>
+          ))}
+        </ul>
       </Tarjeta>
       <Tarjeta titulo="Gastos">
         <p className="text-sm text-gray-500">Registro de gastos y pauta llega en la Fase 4, junto al panel financiero.</p>
