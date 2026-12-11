@@ -46,7 +46,7 @@ create table public.configuracion_negocio (
   telefono_whatsapp text not null default '573226145318',
   ciudad text not null default 'Cali, Valle del Cauca',
   direccion text,
-  logo_url text default '/logo-comprobante.png',
+  logo_url text default '/logo-don-segurito.png',
   valor_revision_predeterminado integer not null default 30000 check (valor_revision_predeterminado >= 0),
   nota_comprobante text default 'Si aceptas la reparación, la revisión no se cobra.',
   updated_at timestamptz not null default now()
