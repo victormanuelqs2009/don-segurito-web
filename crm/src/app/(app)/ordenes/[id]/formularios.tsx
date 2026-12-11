@@ -2,6 +2,7 @@
 
 import { useActionState, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
+import { comprimirImagen, extension } from "@/lib/imagen";
 import {
   aInputFechaHora,
   ETAPAS,
@@ -215,13 +216,13 @@ export function FormCobro({ orden }: { orden: Orden }) {
   const [vista, setVista] = useState<string | null>(null);
   const archivo = useRef<HTMLInputElement>(null);
 
-  async function subir(f: File) {
+  async function subir(original: File) {
     setErrorSubida(null);
     setSubiendo(true);
-    setVista(URL.createObjectURL(f));
+    setVista(URL.createObjectURL(original));
     try {
-      const ext = (f.name.split(".").pop() || "jpg").toLowerCase().replace(/[^a-z0-9]/g, "");
-      const path = `${orden.id}/pago-${Date.now()}.${ext || "jpg"}`;
+      const f = await comprimirImagen(original);
+      const path = `${orden.id}/pago-${Date.now()}.${extension(f)}`;
       const supabase = createClient();
       const { error } = await supabase.storage.from("orden-fotos").upload(path, f, { contentType: f.type || "image/jpeg" });
       if (error) throw error;
