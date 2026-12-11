@@ -17,6 +17,7 @@ export type FilaCampana = {
   ingresos: number;
   utilidad_ordenes: number;
   pauta: number;
+  conversaciones: number;
 };
 
 export type NivelMeta = "campaign" | "adset" | "ad";
@@ -28,6 +29,10 @@ export type FilaMeta = {
   conjunto_nombre: string | null;
   inversion: number;
   dias: number;
+  impresiones: number;
+  clics: number;
+  conversaciones: number;
+  alcance: number | null;
   campana_id: string | null;
   campana_heredada_id: string | null;
 };
@@ -65,6 +70,7 @@ type Columna<T> = {
 const n = (v: number | string | null | undefined) => Number(v ?? 0);
 const div = (a: number, b: number) => (a && b ? a / b : null);
 const cop = (v: number | null) => (v === null ? "—" : formatoCOP(Math.round(v)));
+const pct = (a: number, b: number) => (b ? `${((a / b) * 100).toFixed(2).replace(".", ",")}%` : "—");
 const roas = (ingresos: number, pauta: number) => (pauta ? `${(ingresos / pauta).toFixed(1).replace(".", ",")}x` : "—");
 const sumar = <T,>(filas: T[], f: (x: T) => number) => filas.reduce((s, x) => s + f(x), 0);
 
@@ -211,7 +217,22 @@ export function Resultados({
       ),
     },
     { titulo: "Inversión", numero: true, valor: (f) => n(f.pauta), mostrar: (f) => formatoCOP(n(f.pauta)), total: (r) => formatoCOP(sumar(r, (f) => n(f.pauta))) },
-    { titulo: "Leads", numero: true, valor: (f) => f.leads, total: (r) => String(sumar(r, (f) => f.leads)) },
+    {
+      titulo: "Conversaciones",
+      ayuda: "Conversaciones de WhatsApp/Messenger que Meta dice que iniciaron sus anuncios",
+      numero: true,
+      valor: (f) => n(f.conversaciones),
+      total: (r) => String(sumar(r, (f) => n(f.conversaciones))),
+    },
+    {
+      titulo: "Costo/conv.",
+      ayuda: "Inversión ÷ conversaciones (según Meta)",
+      numero: true,
+      valor: (f) => div(n(f.pauta), n(f.conversaciones)),
+      mostrar: (f) => cop(div(n(f.pauta), n(f.conversaciones))),
+      total: (r) => cop(div(sumar(r, (f) => n(f.pauta)), sumar(r, (f) => n(f.conversaciones)))),
+    },
+    { titulo: "Leads", ayuda: "Órdenes creadas en la app", numero: true, valor: (f) => f.leads, total: (r) => String(sumar(r, (f) => f.leads)) },
     {
       titulo: "CPL",
       ayuda: "Costo por lead = inversión ÷ leads",
@@ -258,7 +279,7 @@ export function Resultados({
       total: (r) => roas(sumar(r, (f) => n(f.ingresos)), sumar(r, (f) => n(f.pauta))),
     },
   ];
-  const filasApp = campanas.filter((f) => (f.leads || f.cobradas || n(f.pauta)) && coincide(f.nombre));
+  const filasApp = campanas.filter((f) => (f.leads || f.cobradas || n(f.pauta) || n(f.conversaciones)) && coincide(f.nombre));
 
   // --- Rendimiento por campaña / conjunto / anuncio de Meta ---
   const nivel = vista === "app" ? "campaign" : vista;
@@ -281,7 +302,39 @@ export function Resultados({
       ),
     },
     { titulo: "Inversión", numero: true, valor: (f) => n(f.inversion), mostrar: (f) => formatoCOP(n(f.inversion)), total: (r) => formatoCOP(sumar(r, (f) => n(f.inversion))) },
-    { titulo: "Días", numero: true, valor: (f) => f.dias },
+    {
+      titulo: "Alcance",
+      ayuda: "Personas únicas que vieron los anuncios en el mes",
+      numero: true,
+      valor: (f) => f.alcance,
+      mostrar: (f) => (f.alcance === null ? "—" : f.alcance.toLocaleString("es-CO")),
+    },
+    { titulo: "Impresiones", numero: true, valor: (f) => n(f.impresiones), mostrar: (f) => n(f.impresiones).toLocaleString("es-CO"), total: (r) => sumar(r, (f) => n(f.impresiones)).toLocaleString("es-CO") },
+    { titulo: "Clics", numero: true, valor: (f) => n(f.clics), mostrar: (f) => n(f.clics).toLocaleString("es-CO"), total: (r) => sumar(r, (f) => n(f.clics)).toLocaleString("es-CO") },
+    {
+      titulo: "CTR",
+      ayuda: "Clics ÷ impresiones",
+      numero: true,
+      valor: (f) => div(n(f.clics), n(f.impresiones)),
+      mostrar: (f) => pct(n(f.clics), n(f.impresiones)),
+      total: (r) => pct(sumar(r, (f) => n(f.clics)), sumar(r, (f) => n(f.impresiones))),
+    },
+    {
+      titulo: "Conversaciones",
+      ayuda: "Conversaciones de mensajes iniciadas (WhatsApp/Messenger)",
+      numero: true,
+      valor: (f) => n(f.conversaciones),
+      mostrar: (f) => <span className="font-semibold">{n(f.conversaciones)}</span>,
+      total: (r) => String(sumar(r, (f) => n(f.conversaciones))),
+    },
+    {
+      titulo: "Costo/conv.",
+      ayuda: "Inversión ÷ conversaciones",
+      numero: true,
+      valor: (f) => div(n(f.inversion), n(f.conversaciones)),
+      mostrar: (f) => cop(div(n(f.inversion), n(f.conversaciones))),
+      total: (r) => cop(div(sumar(r, (f) => n(f.inversion)), sumar(r, (f) => n(f.conversaciones)))),
+    },
     {
       titulo: "Vinculada a (campaña de la app)",
       valor: (f) => (f.campana_id ? nombreCampana.get(f.campana_id) : null) ?? null,
@@ -345,7 +398,11 @@ export function Resultados({
       { titulo: "Anuncio", valor: (f: FilaMeta) => (nivel === "ad" ? f.nombre : null) },
       { titulo: "Id Meta", valor: (f: FilaMeta) => f.meta_id },
       { titulo: "Inversión", valor: (f: FilaMeta) => n(f.inversion) },
-      { titulo: "Días", valor: (f: FilaMeta) => f.dias },
+      { titulo: "Alcance", valor: (f: FilaMeta) => f.alcance },
+      { titulo: "Impresiones", valor: (f: FilaMeta) => n(f.impresiones) },
+      { titulo: "Clics", valor: (f: FilaMeta) => n(f.clics) },
+      { titulo: "Conversaciones", valor: (f: FilaMeta) => n(f.conversaciones) },
+      { titulo: "Costo por conversación", valor: (f: FilaMeta) => div(n(f.inversion), n(f.conversaciones)) },
       { titulo: "Vinculada a", valor: (f: FilaMeta) => nombreCampana.get(f.campana_id ?? f.campana_heredada_id ?? "") ?? "" },
     ];
     descargarCsv(`meta-${nivel}-${mes}.csv`, quitar(cols as Columna<FilaMeta>[]), filasMeta);
@@ -405,7 +462,7 @@ export function Resultados({
             <>
               <Tabla columnas={colsApp} filas={filasApp} clave={(f) => f.campana_id ?? "sin"} vacio="No hay leads, ventas ni inversión este mes." conTotal />
               <p className="mt-3 text-xs text-gray-500">
-                Los leads y ventas vienen de la campaña que tiene cada orden. La inversión de Meta llega a cada campaña según lo que vincules en
+                Conversaciones y costo por conversación vienen de Meta; leads y ventas, de las órdenes de la app. La inversión de Meta llega a cada campaña según lo que vincules en
                 “Meta: Campaña / Conjunto / Anuncio”. ROAS = ingresos ÷ inversión (verde ≥ 3x, ámbar 1–3x, rojo &lt; 1x).
               </p>
             </>
@@ -421,7 +478,7 @@ export function Resultados({
               />
               <p className="mt-3 text-xs text-gray-500">
                 Vincula cada campaña, conjunto o anuncio de Meta con la campaña de la app a la que llegan sus leads (la del mensaje de WhatsApp). Gana el
-                vínculo más específico: anuncio, luego conjunto, luego campaña. “Igual que arriba” usa el vínculo de su conjunto o campaña.
+                vínculo más específico: anuncio, luego conjunto, luego campaña. “Igual que arriba” usa el vínculo de su conjunto o campaña. El alcance aparece cuando ves un mes completo.
               </p>
             </>
           )}

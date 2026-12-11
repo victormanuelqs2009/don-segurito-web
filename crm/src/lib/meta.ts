@@ -23,6 +23,9 @@ export interface FilaGastoMeta {
   ad_name: string;
   fecha: string;
   valor: number;
+  impresiones: number;
+  clics: number;
+  conversaciones: number;
 }
 
 export function metaConfig() {
@@ -85,12 +88,40 @@ export function rangoSincronizacion(hoy = hoyBogota()) {
   return { desde: `${sumarMeses(hoy.slice(0, 7), -1)}-01`, hasta: hoy };
 }
 
-/** Pide a Meta el gasto diario por anuncio (con su conjunto y campaña). */
-export async function traerGastoMeta(desde: string, hasta: string): Promise<FilaGastoMeta[]> {
+/** Acción de Meta que cuenta una conversación de mensajes (WhatsApp/Messenger) iniciada. */
+const ACCION_CONVERSACION = "onsite_conversion.messaging_conversation_started_7d";
+
+type Accion = { action_type?: string; value?: string };
+type DatoMeta = Partial<
+  Record<"campaign_id" | "campaign_name" | "adset_id" | "adset_name" | "ad_id" | "ad_name" | "spend" | "impressions" | "clicks" | "reach" | "date_start", string>
+> & { actions?: Accion[] };
+
+function entero(v: string | undefined) {
+  return Math.round(Number(v ?? 0)) || 0;
+}
+
+async function prepararCuenta() {
   const cfg = metaConfig();
   if (!cfg) throw new ErrorMeta("Meta Ads no está configurado (faltan META_ACCESS_TOKEN o META_AD_ACCOUNT_ID).");
   const raiz = `${cfg.base}/${cfg.version}/${cfg.cuenta}`;
   const token = encodeURIComponent(cfg.token);
+  return { raiz, token };
+}
+
+async function todasLasPaginas(url: string): Promise<DatoMeta[]> {
+  const datos: DatoMeta[] = [];
+  let siguiente: string | undefined = url;
+  for (let pagina = 0; siguiente && pagina < 50; pagina++) {
+    const r: RespuestaMeta = await pedir(siguiente);
+    datos.push(...((r.data ?? []) as DatoMeta[]));
+    siguiente = r.paging?.next;
+  }
+  return datos;
+}
+
+/** Pide a Meta, por anuncio y por día: gasto, impresiones, clics y conversaciones. */
+export async function traerGastoMeta(desde: string, hasta: string): Promise<FilaGastoMeta[]> {
+  const { raiz, token } = await prepararCuenta();
 
   const cuenta = await pedir(`${raiz}?fields=currency&access_token=${token}`);
   if (cuenta.currency && cuenta.currency !== "COP") {
@@ -99,30 +130,58 @@ export async function traerGastoMeta(desde: string, hasta: string): Promise<Fila
 
   const params = new URLSearchParams({
     level: "ad",
-    fields: "campaign_id,campaign_name,adset_id,adset_name,ad_id,ad_name,spend",
+    fields: "campaign_id,campaign_name,adset_id,adset_name,ad_id,ad_name,spend,impressions,clicks,actions",
     time_increment: "1",
     time_range: JSON.stringify({ since: desde, until: hasta }),
     limit: "500",
   });
-  let url: string | undefined = `${raiz}/insights?${params}&access_token=${token}`;
-  const filas: FilaGastoMeta[] = [];
-  for (let pagina = 0; url && pagina < 50; pagina++) {
-    const r: RespuestaMeta = await pedir(url);
-    type Dato = Partial<Record<"campaign_id" | "campaign_name" | "adset_id" | "adset_name" | "ad_id" | "ad_name" | "spend" | "date_start", string>>;
-    for (const d of (r.data ?? []) as Dato[]) {
-      if (!d.campaign_id || !d.date_start) continue;
-      filas.push({
-        campaign_id: d.campaign_id,
-        campaign_name: d.campaign_name ?? "",
-        adset_id: d.adset_id ?? d.campaign_id,
-        adset_name: d.adset_name ?? d.campaign_name ?? "",
-        ad_id: d.ad_id ?? d.adset_id ?? d.campaign_id,
-        ad_name: d.ad_name ?? d.adset_name ?? d.campaign_name ?? "",
-        fecha: d.date_start,
-        valor: Math.round(Number(d.spend ?? 0)) || 0,
+  const datos = await todasLasPaginas(`${raiz}/insights?${params}&access_token=${token}`);
+  return datos
+    .filter((d) => d.campaign_id && d.date_start)
+    .map((d) => ({
+      campaign_id: d.campaign_id!,
+      campaign_name: d.campaign_name ?? "",
+      adset_id: d.adset_id ?? d.campaign_id!,
+      adset_name: d.adset_name ?? d.campaign_name ?? "",
+      ad_id: d.ad_id ?? d.adset_id ?? d.campaign_id!,
+      ad_name: d.ad_name ?? d.adset_name ?? d.campaign_name ?? "",
+      fecha: d.date_start!,
+      valor: entero(d.spend),
+      impresiones: entero(d.impressions),
+      clics: entero(d.clicks),
+      conversaciones: entero(d.actions?.find((x) => x.action_type === ACCION_CONVERSACION)?.value),
+    }));
+}
+
+export interface FilaAlcance {
+  mes: string;
+  nivel: "campaign" | "adset" | "ad";
+  meta_id: string;
+  alcance: number;
+}
+
+/** Alcance (personas únicas) de cada mes, por campaña, conjunto y anuncio. */
+export async function traerAlcanceMeta(meses: string[]): Promise<FilaAlcance[]> {
+  const { raiz, token } = await prepararCuenta();
+  const hoy = hoyBogota();
+  const filas: FilaAlcance[] = [];
+  for (const mes of meses) {
+    const [a, m] = mes.split("-").map(Number);
+    const ultimo = new Date(Date.UTC(a, m, 0)).toISOString().slice(0, 10);
+    const hasta = ultimo < hoy ? ultimo : hoy;
+    for (const nivel of ["campaign", "adset", "ad"] as const) {
+      const params = new URLSearchParams({
+        level: nivel,
+        fields: `${nivel}_id,reach`,
+        time_range: JSON.stringify({ since: `${mes}-01`, until: hasta }),
+        limit: "500",
       });
+      const datos = await todasLasPaginas(`${raiz}/insights?${params}&access_token=${token}`);
+      for (const d of datos) {
+        const id = d[`${nivel}_id`];
+        if (id) filas.push({ mes, nivel, meta_id: id, alcance: entero(d.reach) });
+      }
     }
-    url = r.paging?.next;
   }
   return filas;
 }
@@ -144,7 +203,20 @@ export async function sincronizarMeta(supabase: SupabaseClient, origen: "manual"
       .rpc("registrar_gasto_meta", { p_filas: filas, p_desde: desde, p_hasta: hasta, p_origen: origen })
       .single<{ filas: number; campanas_nuevas: number }>();
     if (error) throw new ErrorMeta(`No se pudo guardar en la base de datos: ${error.message}`);
-    return { ok: true, mensaje: `Listo: ${data?.filas ?? 0} registros de gasto por anuncio actualizados.` };
+    const conversaciones = filas.reduce((s, f) => s + f.conversaciones, 0);
+    // El alcance es un extra: si falla, el gasto ya quedó guardado.
+    let avisoAlcance = "";
+    try {
+      const alcance = await traerAlcanceMeta([desde.slice(0, 7), hasta.slice(0, 7)].filter((m, i, l) => l.indexOf(m) === i));
+      const r = await supabase.rpc("registrar_alcance_meta", { p_filas: alcance });
+      if (r.error) avisoAlcance = " (no se pudo guardar el alcance)";
+    } catch {
+      avisoAlcance = " (no se pudo traer el alcance)";
+    }
+    return {
+      ok: true,
+      mensaje: `Listo: ${data?.filas ?? 0} registros por anuncio y ${conversaciones} conversaciones desde el ${desde}.${avisoAlcance}`,
+    };
   } catch (e) {
     const mensaje = e instanceof ErrorMeta ? e.message : "Error inesperado al sincronizar con Meta.";
     await supabase.rpc("registrar_error_meta", { p_mensaje: mensaje, p_origen: origen });

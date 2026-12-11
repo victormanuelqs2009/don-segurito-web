@@ -541,6 +541,7 @@ describe("meta ads", () => {
   // Campaña "WA | Mix" con un conjunto y dos anuncios; otra campaña con el mismo nombre que una de la app.
   const fila = (ad, adset, campaign, campaign_name, fecha, valor) => ({
     campaign_id: campaign, campaign_name, adset_id: adset, adset_name: `Conjunto ${adset}`, ad_id: ad, ad_name: `Anuncio ${ad}`, fecha, valor,
+    impresiones: 1000, clics: 30, conversaciones: 3,
   });
   const datos = (v1 = 10000) =>
     JSON.stringify([
@@ -587,10 +588,33 @@ describe("meta ads", () => {
       // Desvincular el anuncio devuelve su gasto a la campaña
       await c.query("select vincular_meta('ad', 'ad-nev', null)");
       assert.equal(await pautaDe(c, "Nevera que no enfría"), 7000);
-      // Un gasto que baja a 0 desaparece al volver a sincronizar
+      // Un gasto que baja a 0 deja de contar al volver a sincronizar
       await sync(c, datos(0));
-      assert.equal(await count(c, "select count(*) n from meta_gasto_anuncio where ad_id = 'ad-lav'"), 0);
+      assert.equal(await count(c, "select count(*) n from meta_gasto_anuncio where ad_id = 'ad-lav' and valor > 0"), 0);
     });
+  });
+
+  test("métricas: conversaciones por nivel y por campaña de la app, y alcance del mes", async () => {
+    await as(ids.admin, async (c) => {
+      await sync(c);
+      await c.query("select registrar_alcance_meta($1::jsonb)", [
+        JSON.stringify([{ mes: "2026-12", nivel: "campaign", meta_id: "cmp-mix", alcance: 4321 }]),
+      ]);
+      const camp = (await c.query("select * from meta_por_nivel('2026-12-01', '2026-12-31', 'campaign')")).rows;
+      const mix = camp.find((f) => f.meta_id === "cmp-mix");
+      assert.equal(Number(mix.conversaciones), 9);
+      assert.equal(Number(mix.clics), 90);
+      assert.equal(Number(mix.impresiones), 3000);
+      assert.equal(mix.alcance, 4321);
+      // Fuera de un mes completo no hay alcance
+      const parcial = (await c.query("select * from meta_por_nivel('2026-12-01', '2026-12-06', 'campaign')")).rows;
+      assert.equal(parcial.find((f) => f.meta_id === "cmp-mix").alcance, null);
+      // Conversaciones llegan a la campaña de la app vinculada
+      const fin = (await c.query("select * from finanzas_por_campana('2026-12-01', '2026-12-31')")).rows;
+      assert.equal(Number(fin.find((f) => f.nombre === "Nevera que no enfría").conversaciones), 3);
+      assert.equal(Number(fin.find((f) => f.campana_id === null).conversaciones), 9);
+    });
+    await assert.rejects(as(ids.tec1, (c) => c.query("select registrar_alcance_meta('[]'::jsonb)")), /administrador/);
   });
 
   test("el servidor (llave secreta) puede sincronizar", async () => {

@@ -96,6 +96,8 @@ export default async function FinanzasPage({ searchParams }: PageProps<"/finanza
 
   const error = resumenR.error ?? campanasR.error ?? gastosR.error;
   const r = resumenR.data ?? VACIO;
+  const conversaciones = metaCampana.reduce((t, f) => t + Number(f.conversaciones ?? 0), 0);
+  const inversionMeta = metaCampana.reduce((t, f) => t + Number(f.inversion ?? 0), 0);
   const tasaCierre = formatoPorcentaje(r.ordenes_cobradas, r.leads);
   const fechaSugerida = mes === mesActual ? hoy : desde;
 
@@ -136,7 +138,11 @@ export default async function FinanzasPage({ searchParams }: PageProps<"/finanza
           tono={r.utilidad_neta < 0 ? "malo" : "bueno"}
         />
         <Indicador titulo="Pauta" valor={formatoCOP(r.pauta)} detalle={`ROAS ${roas(r.ingresos, r.pauta)}`} />
-        <Indicador titulo="Leads" valor={String(r.leads)} detalle={`Cierre ${tasaCierre}`} />
+        <Indicador
+          titulo="Conversaciones Meta"
+          valor={conversaciones.toLocaleString("es-CO")}
+          detalle={`${conversaciones && inversionMeta ? `${formatoCOP(Math.round(inversionMeta / conversaciones))} c/u · ` : ""}${r.leads} leads en la app (cierre ${tasaCierre})`}
+        />
       </div>
 
       <div className="grid gap-4 lg:grid-cols-2">
