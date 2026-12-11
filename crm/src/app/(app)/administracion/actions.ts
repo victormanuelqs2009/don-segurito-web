@@ -52,6 +52,7 @@ export async function guardarTecnico(id: string | null, _prev: EstadoAdmin, form
   const datos = {
     nombre,
     telefono: String(formData.get("telefono") ?? "").replace(/\D/g, "") || null,
+    cedula: String(formData.get("cedula") ?? "").trim() || null,
     color: String(formData.get("color") ?? "#2563eb"),
     tipo_comision: tipo,
     valor_comision: valor,
@@ -153,4 +154,27 @@ export async function cambiarContrasenaDe(id: string, _prev: EstadoAdmin, formDa
     return { error: error.code === "weak_password" ? "Esa contraseña es muy débil. Usa una más larga." : "No se pudo cambiar la contraseña." };
   }
   return { ok: "Contraseña cambiada. Ya puede entrar con la nueva." };
+}
+
+/** Datos del negocio que salen en la orden de servicio (cuenta para transferir, NIT, condiciones). */
+export async function guardarNegocio(_prev: EstadoAdmin, formData: FormData): Promise<EstadoAdmin> {
+  await requireAdmin();
+  const txt = (k: string) => String(formData.get(k) ?? "").trim() || null;
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("configuracion_negocio")
+    .update({
+      nit: txt("nit"),
+      direccion: txt("direccion"),
+      cuenta_banco: txt("cuenta_banco"),
+      cuenta_tipo: txt("cuenta_tipo"),
+      cuenta_numero: txt("cuenta_numero"),
+      cuenta_titular: txt("cuenta_titular"),
+      cuenta_documento: txt("cuenta_documento"),
+      condiciones_orden: txt("condiciones_orden"),
+    })
+    .eq("id", 1);
+  if (error) return { error: mensajeDeErrorDb(error) };
+  revalidatePath("/administracion");
+  return { ok: "Datos guardados." };
 }

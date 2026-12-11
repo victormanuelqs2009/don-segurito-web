@@ -9,6 +9,7 @@ export type TecnicoAdmin = {
   id: string;
   nombre: string;
   telefono: string | null;
+  cedula: string | null;
   color: string;
   tipo_comision: "porcentaje_mano_obra" | "valor_fijo";
   valor_comision: number;
@@ -39,6 +40,12 @@ export function FormTecnico({ tecnico, usuarios }: { tecnico?: TecnicoAdmin; usu
             Teléfono
           </Etiqueta>
           <input id={`tt-${s}`} name="telefono" type="tel" defaultValue={tecnico?.telefono ?? ""} className={claseInput} />
+        </div>
+        <div>
+          <Etiqueta htmlFor={`tcc-${s}`} opcional>
+            Cédula (sale en la orden de servicio)
+          </Etiqueta>
+          <input id={`tcc-${s}`} name="cedula" inputMode="numeric" defaultValue={tecnico?.cedula ?? ""} className={claseInput} />
         </div>
         <div>
           <Etiqueta htmlFor={`tc-${s}`}>Tipo de comisión</Etiqueta>

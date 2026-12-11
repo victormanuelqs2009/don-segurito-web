@@ -217,6 +217,25 @@ describe("técnico: escritura", () => {
     });
   });
 
+  test("orden de servicio: registra abono y la cédula del cliente solo en sus órdenes abiertas", async () => {
+    const propia = await ordenDe(ids.t1, "revision_agendada");
+    const ajena = await ordenDe(ids.t2, "revisado");
+    await as(ids.tec1, async (c) => {
+      const r = await c.query("update ordenes set abono = 50000, etapa = 'reparacion_aprobada' where id = $1 returning abono", [propia]);
+      assert.equal(r.rows[0].abono, 50000);
+      await c.query("select public.guardar_cedula_cliente($1, ' 1.144.555.666 ')", [propia]);
+      const ced = await c.query("select cl.cedula from clientes cl join ordenes o on o.cliente_id = cl.id where o.id = $1", [propia]);
+      assert.equal(ced.rows[0].cedula, "1.144.555.666");
+      await assert.rejects(c.query("select public.guardar_cedula_cliente($1, '123456')", [ajena]), /No puedes modificar/);
+    });
+    await as(ids.tec1, async (c) => {
+      await assert.rejects(c.query("update ordenes set abono = -1 where id = $1", [propia]), /abono_check/);
+    });
+    await as(null, async (c) => {
+      await assert.rejects(c.query("select public.guardar_cedula_cliente($1, '123456')", [propia]), /permission denied/);
+    });
+  });
+
   test("puede registrar diagnóstico y avanzar etapa en su orden", async () => {
     const propia = await ordenDe(ids.t1, "revision_agendada");
     await as(ids.tec1, async (c) => {

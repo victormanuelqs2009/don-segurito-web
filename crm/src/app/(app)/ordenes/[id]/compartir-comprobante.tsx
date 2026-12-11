@@ -16,16 +16,22 @@ export function CompartirComprobante({
   telefono,
   nombreCliente,
   total,
+  tipo = "comprobante",
 }: {
   ordenId: string;
   numero: number;
   telefono: string;
   nombreCliente: string;
   total: number;
+  tipo?: "comprobante" | "orden-servicio";
 }) {
   const [estado, setEstado] = useState<string | null>(null);
-  const url = `/ordenes/${ordenId}/comprobante`;
-  const mensaje = `Hola ${nombreCliente.split(" ")[0]}, te compartimos el comprobante de servicio N.º ${numero} de Don Segurito por ${formatoCOP(total)}. ¡Gracias por confiar en nosotros!`;
+  const url = `/ordenes/${ordenId}/${tipo}`;
+  const nombreDoc = tipo === "orden-servicio" ? "la orden de servicio" : "el comprobante de servicio";
+  const mensaje =
+    tipo === "orden-servicio"
+      ? `Hola ${nombreCliente.split(" ")[0]}, te compartimos la orden de servicio N.º ${numero} de Don Segurito por ${formatoCOP(total)}, con el abono, el saldo y la cuenta para transferir. ¡Gracias por confiar en nosotros!`
+      : `Hola ${nombreCliente.split(" ")[0]}, te compartimos ${nombreDoc} N.º ${numero} de Don Segurito por ${formatoCOP(total)}. ¡Gracias por confiar en nosotros!`;
 
   async function compartir() {
     setEstado("Preparando PDF…");
@@ -33,9 +39,9 @@ export function CompartirComprobante({
       const r = await fetch(url);
       if (!r.ok) throw new Error("No se pudo generar el PDF");
       const blob = await r.blob();
-      const archivo = new File([blob], `comprobante-${numero}-don-segurito.pdf`, { type: "application/pdf" });
+      const archivo = new File([blob], `${tipo}-${numero}-don-segurito.pdf`, { type: "application/pdf" });
       if (navigator.canShare?.({ files: [archivo] })) {
-        await navigator.share({ files: [archivo], text: mensaje, title: `Comprobante ${numero}` });
+        await navigator.share({ files: [archivo], text: mensaje, title: `${tipo === "orden-servicio" ? "Orden de servicio" : "Comprobante"} ${numero}` });
         setEstado(null);
         return;
       }

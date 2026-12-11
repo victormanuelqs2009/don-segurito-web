@@ -21,6 +21,7 @@ import {
   cambiarEtapaForm,
   cobrarOrden,
   guardarAsignacion,
+  guardarOrdenServicio,
   guardarTrabajo,
   marcarPerdida,
   type EstadoAccion,
@@ -322,3 +323,27 @@ export function FormPerdida({ orden }: { orden: Orden }) {
 }
 
 export type { Etapa };
+
+export function FormOrdenServicio({ orden, cedula, total }: { orden: Orden; cedula: string | null; total: number }) {
+  const [estado, accion, enviando] = useActionState(guardarOrdenServicio.bind(null, orden.id), inicial);
+  return (
+    <form action={accion} className="space-y-3">
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div>
+          <Etiqueta htmlFor="os-cedula">Cédula del cliente</Etiqueta>
+          <input id="os-cedula" name="cedula" inputMode="numeric" defaultValue={cedula ?? ""} className={claseInput} />
+        </div>
+        <div>
+          <Etiqueta htmlFor="os-abono">Abono del cliente</Etiqueta>
+          <CampoPesos id="os-abono" name="abono" defaultValue={orden.abono} />
+        </div>
+      </div>
+      <p className="text-xs text-gray-500">Total de la reparación: {formatoCOP(total)}. El saldo es el total menos el abono.</p>
+      <MensajeError error={estado.error} />
+      <MensajeOk texto={estado.ok} />
+      <button disabled={enviando} className={`${claseBotonSecundario} w-full`}>
+        {enviando ? "Guardando…" : "Guardar cédula y abono"}
+      </button>
+    </form>
+  );
+}

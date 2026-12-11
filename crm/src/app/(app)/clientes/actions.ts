@@ -26,6 +26,7 @@ export async function guardarCliente(id: string, _prev: EstadoCliente, formData:
       telefono_whatsapp: telefono,
       direccion: txt("direccion"),
       barrio: txt("barrio"),
+      cedula: txt("cedula"),
       notas: txt("notas"),
       campana_id: txt("campana_id"),
     })
