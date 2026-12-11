@@ -58,3 +58,17 @@ export async function sincronizarMetaAhora(): Promise<{ ok: boolean; mensaje: st
   revalidatePath("/finanzas");
   return r;
 }
+
+export async function vincularMeta(
+  nivel: "campaign" | "adset" | "ad",
+  metaId: string,
+  campanaId: string | null,
+): Promise<{ error?: string }> {
+  await requireAdmin();
+  if (!["campaign", "adset", "ad"].includes(nivel) || !metaId) return { error: "Datos inválidos." };
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("vincular_meta", { p_nivel: nivel, p_meta_id: metaId, p_campana_id: campanaId });
+  if (error) return { error: mensajeDeErrorDb(error) };
+  revalidatePath("/finanzas");
+  return {};
+}

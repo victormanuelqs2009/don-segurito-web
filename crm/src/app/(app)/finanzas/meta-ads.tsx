@@ -29,13 +29,13 @@ export function MetaAds({ configurado, ultima }: { configurado: boolean; ultima:
   return (
     <div className="space-y-3">
       <p className="text-sm text-gray-600">
-        El gasto de cada campaña llega solo todos los días (desde el 1 del mes pasado). Esos gastos dicen “Meta (automático)” y no se
+        El gasto de cada anuncio llega solo todos los días (desde el 1 del mes pasado). Vincúlalo con tus campañas en Resultados → Meta. Esos gastos dicen “Meta (automático)” y no se
         borran a mano. No registres a mano la pauta de Meta para no contarla dos veces.
       </p>
       {ultima && (
         <p className={`text-sm ${ultima.ok ? "text-gray-700" : "text-red-600"}`}>
           Última sincronización: {formatoFechaHora(ultima.created_at)} ({ultima.origen === "automatica" ? "automática" : "manual"}) ·{" "}
-          {ultima.ok ? `${ultima.filas} días de gasto` : ultima.mensaje}
+          {ultima.ok ? "sin errores" : ultima.mensaje}
         </p>
       )}
       <button
