@@ -145,7 +145,7 @@ begin
                               diagnostico, valor_mano_obra, descripcion_trabajo, fecha_cobro, metodo_pago)
   values (cl5, t1, 'lavadora', 'Lavadora Electrolux no gira', 'cobrado', true,
           (hoy - 6 + time '09:00') at time zone 'America/Bogota', 'Correa rota y carbones gastados', 100000,
-          'Cambio de correa y carbones del motor', (hoy - 5 + time '17:00') at time zone 'America/Bogota', 'nequi')
+          'Cambio de correa y carbones del motor', (hoy - 5 + time '17:00') at time zone 'America/Bogota', 'efectivo')
   returning id into o;
   insert into public.orden_repuestos (orden_id, descripcion, costo_negocio, precio_cliente, cantidad)
   values (o, 'Correa', 15000, 30000, 1), (o, 'Carbones de motor (par)', 12000, 25000, 2);
