@@ -116,3 +116,75 @@ Vas a hacer 4 cosas: **(A)** crear la base de datos en Supabase,
 
 Las pantallas de órdenes, agenda, clientes, etc. muestran "Fase 2/3/4": se
 construyen en las próximas fases.
+
+## F. Gasto de Meta Ads automático (Fase 5)
+
+Con esto la app le pregunta a Meta, todos los días a las 6 a. m., cuánto se
+gastó en cada campaña, y lo pone en **Finanzas** como pauta. Solo **lee** el
+gasto: no puede cambiar ni pausar anuncios. Necesitas ser administrador del
+Business Manager donde está la cuenta publicitaria.
+
+> Nunca pegues estos tokens o llaves en un chat ni en un archivo del repo.
+> Solo van en Vercel.
+
+### F1. Crear una app de Meta (una sola vez)
+
+1. Entra a <https://developers.facebook.com/apps> → **Crear app**.
+2. Elige el caso de uso **Otro** → tipo **Negocio (Business)**.
+3. Nombre: `CRM Don Segurito`. En "Portafolio comercial" elige el Business
+   Manager de Don Segurito → **Crear app**.
+
+### F2. Crear el usuario del sistema y su token
+
+1. Entra a <https://business.facebook.com/settings> (Configuración del negocio).
+2. **Usuarios → Usuarios del sistema → Agregar**. Nombre `crm`, rol
+   **Empleado** → Crear.
+3. Con `crm` seleccionado: **Asignar activos → Cuentas publicitarias** → elige
+   la cuenta de Don Segurito → activa solo **Ver rendimiento** → Guardar.
+4. **Generar nuevo token** → elige la app `CRM Don Segurito` → caducidad
+   **Nunca** → marca el permiso **ads_read** → Generar.
+5. Copia el token (empieza por `EAA...`). Meta solo lo muestra una vez; si lo
+   pierdes, genera otro.
+
+### F3. El número de la cuenta publicitaria
+
+En el Administrador de anuncios mira la barra de direcciones: el número que va
+después de `act=` (ej. `act=1234567890`). Ese es el ID.
+
+### F4. La llave secreta de Supabase
+
+La necesita solo la tarea automática de las 6 a. m. (el botón "Sincronizar
+ahora" funciona sin ella).
+
+1. Supabase → **Project Settings → API Keys** → en **Secret keys** pulsa
+   **New secret key**, nombre `vercel-cron` → copia la llave (`sb_secret_...`).
+
+### F5. Ponerlo en Vercel
+
+En Vercel → proyecto → **Settings → Environment Variables**, agrega (para
+Production y Preview):
+
+| Nombre | Valor |
+| ------ | ----- |
+| `META_ACCESS_TOKEN` | el token de F2 (`EAA...`) |
+| `META_AD_ACCOUNT_ID` | el número de F3 |
+| `SUPABASE_SECRET_KEY` | la llave de F4 (`sb_secret_...`) |
+| `CRON_SECRET` | inventa una clave larga (30+ letras y números al azar) |
+
+Luego **Deployments → ⋯ en el último → Redeploy**.
+
+### F6. Probar
+
+1. En la app, **Finanzas → Meta Ads → Sincronizar ahora**. Debe decir
+   "Listo: N días de gasto actualizados".
+2. Las campañas de Meta se enlazan solas con las de la app que tengan **el mismo
+   nombre**. Si no hay una igual, la app la crea. Para que una campaña quede
+   bien enlazada, ponle en la app el mismo nombre que tiene en Meta.
+3. Desde ese momento **no registres a mano la pauta de Meta** (se contaría dos
+   veces). Si ya habías anotado a mano recargas de Meta de este mes o del
+   anterior, bórralas en Finanzas.
+4. En Vercel → **Settings → Cron Jobs** debe aparecer `/api/cron/meta` todos
+   los días.
+
+Si sale "El token de Meta venció o no es válido", repite F2 y cambia
+`META_ACCESS_TOKEN` en Vercel (y Redeploy).
