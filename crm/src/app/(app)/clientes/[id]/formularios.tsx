@@ -21,6 +21,10 @@ export function FormCliente({ cliente, campanas }: { cliente: Cliente; campanas:
           <input id="telefono_whatsapp" name="telefono_whatsapp" type="tel" defaultValue={cliente.telefono_whatsapp} className={claseInput} />
         </div>
         <div>
+          <Etiqueta htmlFor="cedula" opcional>Cédula</Etiqueta>
+          <input id="cedula" name="cedula" inputMode="numeric" defaultValue={cliente.cedula ?? ""} className={claseInput} />
+        </div>
+        <div>
           <Etiqueta htmlFor="barrio" opcional>Barrio</Etiqueta>
           <input id="barrio" name="barrio" defaultValue={cliente.barrio ?? ""} className={claseInput} />
         </div>

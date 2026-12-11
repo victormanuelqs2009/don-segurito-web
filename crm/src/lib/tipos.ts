@@ -42,6 +42,7 @@ export interface Orden {
   total_cobrado: number;
   comision_tecnico: number | null;
   comprobante_pago_path: string | null;
+  abono: number;
   created_at: string;
   updated_at: string;
 }
@@ -69,6 +70,7 @@ export interface Cliente {
   telefono_whatsapp: string;
   direccion: string | null;
   barrio: string | null;
+  cedula: string | null;
   campana_id: string | null;
   notas: string | null;
 }

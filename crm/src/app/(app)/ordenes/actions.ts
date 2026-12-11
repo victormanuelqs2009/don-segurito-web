@@ -212,3 +212,25 @@ export async function reprogramarCita(ordenId: string, fechaIso: string | null, 
   revalidatePath("/agenda");
   return { ok: "Cita guardada." };
 }
+
+/** Datos de la orden de servicio: abono del cliente y su cédula (admin o técnico asignado). */
+export async function guardarOrdenServicio(id: string, _prev: EstadoAccion, formData: FormData): Promise<EstadoAccion> {
+  await requireUsuario();
+  const abono = aPesos(formData.get("abono"));
+  const cedula = String(formData.get("cedula") ?? "").trim();
+  if (cedula && !/^[0-9A-Za-z.\- ]{3,20}$/.test(cedula)) return { error: "Revisa la cédula: solo números, puntos o guiones." };
+  const supabase = await createClient();
+  const { data: o } = await supabase.from("ordenes").select("total_cobrado, valor_revision_cobrado, valor_mano_obra, total_repuestos_cliente").eq("id", id).maybeSingle();
+  if (!o) return { error: "No se encontró la orden o no tienes permiso." };
+  const total = o.valor_mano_obra > 0 || o.total_repuestos_cliente > 0 ? o.total_cobrado - o.valor_revision_cobrado : o.total_cobrado;
+  if (abono > total) return { error: "El abono no puede ser mayor que el total." };
+
+  const [{ error, count }, ced] = await Promise.all([
+    supabase.from("ordenes").update({ abono }, { count: "exact" }).eq("id", id),
+    supabase.rpc("guardar_cedula_cliente", { p_orden_id: id, p_cedula: cedula }),
+  ]);
+  if (error || ced.error) return { error: mensajeDeErrorDb(error ?? ced.error) };
+  if (!count) return { error: "No se encontró la orden o no tienes permiso." };
+  refrescar(id);
+  return { ok: "Listo. Ya puedes ver o enviar la orden de servicio." };
+}

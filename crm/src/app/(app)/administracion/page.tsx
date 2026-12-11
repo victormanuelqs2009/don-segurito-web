@@ -5,6 +5,7 @@ import { PLATAFORMAS } from "@/lib/formato";
 import type { Campana } from "@/lib/tipos";
 import { Tarjeta } from "@/components/ui";
 import { FormCampana } from "./formulario-campana";
+import { FormNegocio, type DatosNegocio } from "./formulario-negocio";
 import { nombreDeAcceso } from "@/lib/usuarios";
 import { FormContrasenaDe, FormNuevaPersona, FormTecnico, FormUsuario, type TecnicoAdmin, type UsuarioAdmin } from "./formularios-equipo";
 
@@ -15,11 +16,15 @@ export default async function AdministracionPage() {
   const supabase = await createClient();
   const [{ data: campanas }, { data: config }, { data: leads }, { data: tecnicos }, { data: usuarios }] = await Promise.all([
     supabase.from("campanas").select("id, nombre, plataforma, mensaje_whatsapp, activa").order("activa", { ascending: false }).order("nombre").returns<Campana[]>(),
-    supabase.from("configuracion_negocio").select("telefono_whatsapp").eq("id", 1).maybeSingle(),
+    supabase
+      .from("configuracion_negocio")
+      .select("telefono_whatsapp, nit, direccion, cuenta_banco, cuenta_tipo, cuenta_numero, cuenta_titular, cuenta_documento, condiciones_orden")
+      .eq("id", 1)
+      .maybeSingle<DatosNegocio & { telefono_whatsapp: string }>(),
     supabase.from("ordenes").select("campana_id"),
     supabase
       .from("tecnicos")
-      .select("id, nombre, telefono, color, tipo_comision, valor_comision, profile_id, activo")
+      .select("id, nombre, telefono, cedula, color, tipo_comision, valor_comision, profile_id, activo")
       .order("activo", { ascending: false })
       .order("nombre")
       .returns<TecnicoAdmin[]>(),
@@ -34,6 +39,22 @@ export default async function AdministracionPage() {
   return (
     <div className="mx-auto max-w-2xl space-y-4">
       <h1 className="text-2xl font-extrabold text-gray-900">Administración</h1>
+
+      <Tarjeta titulo="Datos del negocio y cuenta bancaria">
+        {!config?.cuenta_numero && (
+          <p className="mb-3 rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-800">
+            Llena la cuenta para transferir: sale en la orden de servicio que se le envía al cliente.
+          </p>
+        )}
+        <details open={!config?.cuenta_numero}>
+          <summary className="cursor-pointer font-semibold text-marca">
+            {config?.cuenta_numero ? `${config.cuenta_banco ?? "Cuenta"} · ${config.cuenta_numero}` : "Completar datos"}
+          </summary>
+          <div className="mt-3">
+            <FormNegocio datos={config ?? null} />
+          </div>
+        </details>
+      </Tarjeta>
 
       <Tarjeta titulo="Campañas">
         {campanas?.length ? (

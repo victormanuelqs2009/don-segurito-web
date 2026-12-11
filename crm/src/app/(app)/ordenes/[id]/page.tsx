@@ -8,7 +8,7 @@ import type { Campana, Cliente, Orden, TecnicoResumen } from "@/lib/tipos";
 import { BotonWhatsApp, IconoEquipo, InsigniaEtapa, MensajeOk, PuntoTecnico, Tarjeta, Volver, claseBotonSecundario } from "@/components/ui";
 import { Icono } from "@/components/icono";
 import { reabrirOrden } from "../actions";
-import { CambioEtapa, FormAsignacion, FormCobro, FormPerdida, FormTrabajo } from "./formularios";
+import { CambioEtapa, FormAsignacion, FormCobro, FormOrdenServicio, FormPerdida, FormTrabajo } from "./formularios";
 import { Fotos, Repuestos, type Foto, type Repuesto } from "./repuestos-fotos";
 import { CompartirComprobante } from "./compartir-comprobante";
 
@@ -197,6 +197,30 @@ export default async function OrdenPage({ params, searchParams }: PageProps<"/or
       <Tarjeta titulo={`Fotos (${fotos.length})`}>
         <Fotos ordenId={orden.id} fotos={fotos} editable={abierta || esAdmin} />
       </Tarjeta>
+
+      {cliente && ["reparacion_aprobada", "terminado", "cobrado"].includes(orden.etapa) && (
+        <div id="orden-servicio">
+          <Tarjeta titulo="Orden de servicio">
+            <p className="mb-3 text-sm text-gray-600">
+              Para el cliente cuando aprueba la reparación: datos del cliente y del técnico, el trabajo, el total, el abono, el saldo y la
+              cuenta para transferir.
+            </p>
+            {(abierta || esAdmin) && (
+              <div className="mb-4">
+                <FormOrdenServicio orden={orden} cedula={cliente.cedula} total={totalAlCobrar(orden)} />
+              </div>
+            )}
+            <CompartirComprobante
+              tipo="orden-servicio"
+              ordenId={orden.id}
+              numero={orden.numero}
+              telefono={cliente.telefono_whatsapp}
+              nombreCliente={cliente.nombre}
+              total={totalAlCobrar(orden)}
+            />
+          </Tarjeta>
+        </div>
+      )}
 
       {cliente && (
         <Tarjeta titulo="Comprobante de servicio">
