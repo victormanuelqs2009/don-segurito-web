@@ -25,7 +25,12 @@ export default async function OrdenesPage({ searchParams }: PageProps<"/ordenes"
     const hace30 = haceDias(30);
     consulta = consulta.or(`etapa.not.in.(cobrado,perdido),updated_at.gte.${hace30}`);
   }
-  const { data, error } = await consulta.returns<OrdenLista[]>();
+  const [{ data, error }, { data: tecnicos }] = await Promise.all([
+    consulta.returns<OrdenLista[]>(),
+    esAdmin
+      ? supabase.from("tecnicos").select("id, nombre, color, activo").order("nombre").returns<TecnicoResumen[]>()
+      : Promise.resolve({ data: [] as TecnicoResumen[] }),
+  ]);
 
   let ordenes = data ?? [];
   if (q) {
@@ -39,10 +44,6 @@ export default async function OrdenesPage({ searchParams }: PageProps<"/ordenes"
         (digitos.length >= 4 && o.clientes?.telefono_whatsapp.includes(digitos)),
     );
   }
-
-  const { data: tecnicos } = esAdmin
-    ? await supabase.from("tecnicos").select("id, nombre, color, activo").order("nombre").returns<TecnicoResumen[]>()
-    : { data: [] as TecnicoResumen[] };
 
   return (
     <div>

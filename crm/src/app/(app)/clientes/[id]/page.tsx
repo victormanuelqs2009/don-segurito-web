@@ -27,14 +27,12 @@ export default async function ClientePage({ params }: PageProps<"/clientes/[id]"
   const { id } = await params;
   const supabase = await createClient();
 
-  const { data: cliente } = await supabase
-    .from("clientes")
-    .select("*, campanas(nombre)")
-    .eq("id", id)
-    .maybeSingle<Cliente & { created_at: string; campanas: { nombre: string } | null }>();
-  if (!cliente) notFound();
-
-  const [{ data: ordenes }, { data: campanas }] = await Promise.all([
+  const [{ data: cliente }, { data: ordenes }, { data: campanas }] = await Promise.all([
+    supabase
+      .from("clientes")
+      .select("*, campanas(nombre)")
+      .eq("id", id)
+      .maybeSingle<Cliente & { created_at: string; campanas: { nombre: string } | null }>(),
     supabase
       .from("ordenes")
       .select("id, numero, etapa, tipo_equipo, equipo_o_problema, total_cobrado, created_at, tecnicos(nombre)")
@@ -45,6 +43,7 @@ export default async function ClientePage({ params }: PageProps<"/clientes/[id]"
       ? supabase.from("campanas").select("id, nombre, plataforma, mensaje_whatsapp, activa").order("nombre").returns<Campana[]>()
       : Promise.resolve({ data: [] as Campana[] }),
   ]);
+  if (!cliente) notFound();
 
   const nombreCorto = cliente.nombre.split(" ")[0];
   const totalHistorico = (ordenes ?? []).filter((o) => o.etapa === "cobrado").reduce((s, o) => s + o.total_cobrado, 0);

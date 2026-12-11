@@ -2,6 +2,11 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   // App interna con sesión: todas las páginas se generan por petición.
+  experimental: {
+    // Guarda en el celular por 30 s las páginas ya visitadas: volver a un menú
+    // es instantáneo. Al guardar algo (server actions) se refresca solo.
+    staleTimes: { dynamic: 30, static: 180 },
+  },
   turbopack: {
     rules: {
       "*.css": {

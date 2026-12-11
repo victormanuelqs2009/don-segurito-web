@@ -31,23 +31,19 @@ export default async function OrdenPage({ params, searchParams }: PageProps<"/or
   const sp = await searchParams;
   const supabase = await createClient();
 
-  const { data: orden } = await supabase
-    .from("ordenes")
-    .select("*, clientes(*), tecnicos(nombre, color), campanas(nombre)")
-    .eq("id", id)
-    .maybeSingle<OrdenDetalle>();
-  if (!orden) notFound();
-
-  const [tecnicos, campanas, comprobante, repuestos, filasFotos] = await Promise.all([
+  // Todas las consultas van en paralelo: cada ida y vuelta a Supabase cuenta.
+  const [{ data: orden }, tecnicos, campanas, repuestos, filasFotos] = await Promise.all([
+    supabase
+      .from("ordenes")
+      .select("*, clientes(*), tecnicos(nombre, color), campanas(nombre)")
+      .eq("id", id)
+      .maybeSingle<OrdenDetalle>(),
     esAdmin
       ? supabase.from("tecnicos").select("id, nombre, color, activo").order("nombre").returns<TecnicoResumen[]>()
       : Promise.resolve({ data: [] as TecnicoResumen[] }),
     esAdmin
       ? supabase.from("campanas").select("id, nombre, plataforma, mensaje_whatsapp, activa").order("nombre").returns<Campana[]>()
       : Promise.resolve({ data: [] as Campana[] }),
-    orden.comprobante_pago_path
-      ? supabase.storage.from("orden-fotos").createSignedUrl(orden.comprobante_pago_path, 60 * 60)
-      : Promise.resolve({ data: null }),
     supabase
       .from("orden_repuestos")
       .select("id, descripcion, cantidad, precio_cliente, costo_negocio")
@@ -56,8 +52,20 @@ export default async function OrdenPage({ params, searchParams }: PageProps<"/or
       .returns<Repuesto[]>(),
     supabase.from("orden_fotos").select("id, descripcion, storage_path").eq("orden_id", id).order("created_at"),
   ]);
+  if (!orden) notFound();
+
   const rutas = (filasFotos.data ?? []).map((f) => f.storage_path);
-  const firmadas = rutas.length ? (await supabase.storage.from("orden-fotos").createSignedUrls(rutas, 60 * 60)).data ?? [] : [];
+  const [comprobante, firmadas] = await Promise.all([
+    orden.comprobante_pago_path
+      ? supabase.storage.from("orden-fotos").createSignedUrl(orden.comprobante_pago_path, 60 * 60)
+      : Promise.resolve({ data: null }),
+    rutas.length
+      ? supabase.storage
+          .from("orden-fotos")
+          .createSignedUrls(rutas, 60 * 60)
+          .then((r) => r.data ?? [])
+      : Promise.resolve([] as { path: string | null; signedUrl: string }[]),
+  ]);
   const fotos: Foto[] = (filasFotos.data ?? []).map((f) => ({
     id: f.id,
     descripcion: f.descripcion,
