@@ -140,3 +140,75 @@ export async function reabrirOrden(id: string): Promise<void> {
   refrescar(id);
   redirect(`/ordenes/${id}`);
 }
+
+/** Agregar un repuesto (admin o técnico asignado, con la orden abierta). */
+export async function agregarRepuesto(ordenId: string, _prev: EstadoAccion, formData: FormData): Promise<EstadoAccion> {
+  await requireUsuario();
+  const descripcion = String(formData.get("descripcion") ?? "").trim();
+  const cantidad = Math.max(1, Math.round(Number(formData.get("cantidad") ?? 1)) || 1);
+  if (!descripcion) return { error: "Escribe qué repuesto es." };
+  const supabase = await createClient();
+  const { error } = await supabase.from("orden_repuestos").insert({
+    orden_id: ordenId,
+    descripcion,
+    cantidad,
+    precio_cliente: aPesos(formData.get("precio_cliente")),
+    costo_negocio: aPesos(formData.get("costo_negocio")),
+  });
+  if (error) return { error: mensajeDeErrorDb(error) };
+  refrescar(ordenId);
+  return { ok: "Repuesto agregado." };
+}
+
+export async function borrarRepuesto(ordenId: string, repuestoId: string): Promise<EstadoAccion> {
+  await requireUsuario();
+  const supabase = await createClient();
+  const { error, count } = await supabase.from("orden_repuestos").delete({ count: "exact" }).eq("id", repuestoId);
+  if (error) return { error: mensajeDeErrorDb(error) };
+  if (!count) return { error: "No se pudo borrar (¿la orden ya está cerrada?)." };
+  refrescar(ordenId);
+  return {};
+}
+
+/** Registrar una foto ya subida a Storage. */
+export async function registrarFoto(ordenId: string, path: string, descripcion: string | null): Promise<EstadoAccion> {
+  await requireUsuario();
+  if (!path.startsWith(`${ordenId}/`)) return { error: "Ruta de foto inválida." };
+  const supabase = await createClient();
+  const { error } = await supabase.from("orden_fotos").insert({ orden_id: ordenId, storage_path: path, descripcion });
+  if (error) {
+    await supabase.storage.from("orden-fotos").remove([path]);
+    return { error: mensajeDeErrorDb(error) };
+  }
+  refrescar(ordenId);
+  return {};
+}
+
+export async function borrarFoto(ordenId: string, fotoId: string): Promise<EstadoAccion> {
+  await requireUsuario();
+  const supabase = await createClient();
+  const { data: foto } = await supabase.from("orden_fotos").select("storage_path").eq("id", fotoId).maybeSingle();
+  if (!foto) return { error: "Foto no encontrada." };
+  const { error, count } = await supabase.from("orden_fotos").delete({ count: "exact" }).eq("id", fotoId);
+  if (error) return { error: mensajeDeErrorDb(error) };
+  if (!count) return { error: "No se pudo borrar (¿la orden ya está cerrada?)." };
+  await supabase.storage.from("orden-fotos").remove([foto.storage_path]);
+  refrescar(ordenId);
+  return {};
+}
+
+/** Reprogramar una cita (solo admin): fecha y técnico. */
+export async function reprogramarCita(ordenId: string, fechaIso: string | null, tecnicoId?: string | null): Promise<EstadoAccion> {
+  await requireAdmin();
+  const supabase = await createClient();
+  const cambios: Record<string, unknown> = { fecha_revision: fechaIso };
+  if (tecnicoId !== undefined) cambios.tecnico_id = tecnicoId;
+  const { data: actual } = await supabase.from("ordenes").select("etapa, tecnico_id").eq("id", ordenId).single();
+  const tecnicoFinal = tecnicoId !== undefined ? tecnicoId : actual?.tecnico_id;
+  if (actual?.etapa === "lead_nuevo" && fechaIso && tecnicoFinal) cambios.etapa = "revision_agendada";
+  const { error } = await supabase.from("ordenes").update(cambios).eq("id", ordenId);
+  if (error) return { error: mensajeDeErrorDb(error) };
+  refrescar(ordenId);
+  revalidatePath("/agenda");
+  return { ok: "Cita guardada." };
+}

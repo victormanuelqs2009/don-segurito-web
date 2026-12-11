@@ -10,13 +10,13 @@ App web (instalable en el celular) para registrar leads y clientes, gestionar
 - **Guía paso a paso** para crear Supabase, Vercel y el dominio:
   [`GUIA_INSTALACION.md`](./GUIA_INSTALACION.md).
 
-## Estado: Fase 2 lista
+## Estado: Fase 3 lista
 
 | Fase | Contenido | Estado |
 | ---- | --------- | ------ |
 | 1 | Setup, base de datos, RLS, login y roles, PWA, diseño móvil | ✅ |
 | 2 | Clientes, leads, campañas, órdenes y kanban | ✅ |
-| 3 | Calendario, técnicos, repuestos, fotos, comprobante PDF | Pendiente |
+| 3 | Calendario, técnicos, repuestos, fotos, comprobante PDF | ✅ |
 | 4 | Panel financiero, ROAS y liquidación de comisiones | Pendiente |
 | 5 | Gasto de Meta Ads automático (Marketing API) | Pendiente |
 

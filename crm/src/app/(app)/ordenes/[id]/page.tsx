@@ -8,6 +8,8 @@ import type { Campana, Cliente, Orden, TecnicoResumen } from "@/lib/tipos";
 import { BotonWhatsApp, InsigniaEtapa, MensajeOk, PuntoTecnico, Tarjeta, Volver } from "@/components/ui";
 import { reabrirOrden } from "../actions";
 import { CambioEtapa, FormAsignacion, FormCobro, FormPerdida, FormTrabajo } from "./formularios";
+import { Fotos, Repuestos, type Foto, type Repuesto } from "./repuestos-fotos";
+import { CompartirComprobante } from "./compartir-comprobante";
 
 export const metadata: Metadata = { title: "Orden" };
 
@@ -36,7 +38,7 @@ export default async function OrdenPage({ params, searchParams }: PageProps<"/or
     .maybeSingle<OrdenDetalle>();
   if (!orden) notFound();
 
-  const [tecnicos, campanas, comprobante] = await Promise.all([
+  const [tecnicos, campanas, comprobante, repuestos, filasFotos] = await Promise.all([
     esAdmin
       ? supabase.from("tecnicos").select("id, nombre, color, activo").order("nombre").returns<TecnicoResumen[]>()
       : Promise.resolve({ data: [] as TecnicoResumen[] }),
@@ -46,7 +48,21 @@ export default async function OrdenPage({ params, searchParams }: PageProps<"/or
     orden.comprobante_pago_path
       ? supabase.storage.from("orden-fotos").createSignedUrl(orden.comprobante_pago_path, 60 * 60)
       : Promise.resolve({ data: null }),
+    supabase
+      .from("orden_repuestos")
+      .select("id, descripcion, cantidad, precio_cliente, costo_negocio")
+      .eq("orden_id", id)
+      .order("created_at")
+      .returns<Repuesto[]>(),
+    supabase.from("orden_fotos").select("id, descripcion, storage_path").eq("orden_id", id).order("created_at"),
   ]);
+  const rutas = (filasFotos.data ?? []).map((f) => f.storage_path);
+  const firmadas = rutas.length ? (await supabase.storage.from("orden-fotos").createSignedUrls(rutas, 60 * 60)).data ?? [] : [];
+  const fotos: Foto[] = (filasFotos.data ?? []).map((f) => ({
+    id: f.id,
+    descripcion: f.descripcion,
+    url: firmadas.find((x) => x.path === f.storage_path)?.signedUrl ?? null,
+  }));
 
   const cliente = orden.clientes;
   const abierta = orden.etapa !== "cobrado" && orden.etapa !== "perdido";
@@ -157,8 +173,27 @@ export default async function OrdenPage({ params, searchParams }: PageProps<"/or
             Si el cliente acepta la reparación, la revisión no se cobra: el total queda en {formatoCOP(totalAlCobrar(orden))}.
           </p>
         )}
-        <p className="mt-3 text-xs text-gray-400">Repuestos, fotos y comprobante PDF llegan en la Fase 3.</p>
       </Tarjeta>
+
+      <Tarjeta titulo="Repuestos">
+        <Repuestos ordenId={orden.id} repuestos={repuestos.data ?? []} editable={abierta || esAdmin} />
+      </Tarjeta>
+
+      <Tarjeta titulo={`Fotos (${fotos.length})`}>
+        <Fotos ordenId={orden.id} fotos={fotos} editable={abierta || esAdmin} />
+      </Tarjeta>
+
+      {cliente && (
+        <Tarjeta titulo="Comprobante de servicio">
+          <CompartirComprobante
+            ordenId={orden.id}
+            numero={orden.numero}
+            telefono={cliente.telefono_whatsapp}
+            nombreCliente={cliente.nombre}
+            total={orden.total_cobrado}
+          />
+        </Tarjeta>
+      )}
 
       {orden.etapa === "cobrado" ? (
         <Tarjeta titulo="Cobro">
