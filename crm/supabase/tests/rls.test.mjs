@@ -229,11 +229,10 @@ describe("técnico: escritura", () => {
     });
   });
 
-  test("no puede pasarse una orden a otro técnico, cobrarla ni cambiar el valor de la revisión", async () => {
+  test("no puede pasarse una orden a otro técnico, perderla ni cambiar el valor o la fecha de la revisión", async () => {
     const propia = await ordenDe(ids.t1, "terminado");
     for (const sql of [
       "update ordenes set tecnico_id = $2 where id = $1",
-      "update ordenes set etapa = 'cobrado' where id = $1",
       "update ordenes set etapa = 'perdido' where id = $1",
       "update ordenes set valor_revision = 0 where id = $1",
       "update ordenes set reparacion_aceptada = false where id = $1",
@@ -321,6 +320,134 @@ describe("técnico: escritura", () => {
       as(ids.tec1, (c) => c.query("insert into storage.objects (bucket_id, name) values ('orden-fotos', 'sin-carpeta.jpg')")),
       /row-level security/,
     );
+  });
+});
+
+describe("técnico: cobro", () => {
+  const terminadaT1 = async () =>
+    (await db.query("select id from ordenes where tecnico_id = $1 and etapa = 'terminado' limit 1", [ids.t1])).rows[0].id;
+
+  test("no puede cobrar sin método de pago", async () => {
+    const id = await terminadaT1();
+    await assert.rejects(
+      as(ids.tec1, (c) => c.query("update ordenes set etapa = 'cobrado' where id = $1", [id])),
+      /método de pago/,
+    );
+  });
+
+  test("por transferencia, Nequi o Daviplata exige la captura del comprobante", async () => {
+    const id = await terminadaT1();
+    for (const metodo of ["transferencia", "nequi", "daviplata"]) {
+      await assert.rejects(
+        as(ids.tec1, (c) => c.query("update ordenes set etapa = 'cobrado', metodo_pago = $2 where id = $1", [id, metodo])),
+        /captura del comprobante/,
+        metodo,
+      );
+    }
+  });
+
+  test("la captura debe estar en la carpeta de la orden", async () => {
+    const id = await terminadaT1();
+    const otra = (await db.query("select id from ordenes where id <> $1 limit 1", [id])).rows[0].id;
+    await assert.rejects(
+      as(ids.tec1, (c) =>
+        c.query("update ordenes set etapa = 'cobrado', metodo_pago = 'transferencia', comprobante_pago_path = $2 where id = $1", [
+          id,
+          `${otra}/pago.jpg`,
+        ]),
+      ),
+      /comprobante_en_carpeta_de_orden/,
+    );
+  });
+
+  test("cobra por transferencia con captura y se congela su comisión", async () => {
+    const id = await terminadaT1();
+    await as(ids.tec1, async (c) => {
+      const r = await c.query(
+        "update ordenes set etapa = 'cobrado', metodo_pago = 'transferencia', comprobante_pago_path = $2 where id = $1 returning comision_tecnico, fecha_cobro, valor_mano_obra",
+        [id, `${id}/pago-123.jpg`],
+      );
+      assert.equal(r.rowCount, 1);
+      assert.ok(r.rows[0].fecha_cobro);
+      assert.equal(r.rows[0].comision_tecnico, Math.round(r.rows[0].valor_mano_obra * 0.3));
+      // Ya cobrada: el técnico no la puede volver a tocar
+      await assert.rejects(c.query("update ordenes set metodo_pago = 'efectivo' where id = $1", [id]), /cerrada/);
+    });
+  });
+
+  test("en efectivo no necesita captura", async () => {
+    const id = await terminadaT1();
+    await as(ids.tec1, async (c) => {
+      const r = await c.query("update ordenes set etapa = 'cobrado', metodo_pago = 'efectivo' where id = $1", [id]);
+      assert.equal(r.rowCount, 1);
+    });
+  });
+
+  test("si se cobra con mano de obra, hubo reparación y la revisión no se cobra", async () => {
+    const id = (await db.query("select id from ordenes where tecnico_id = $1 and etapa = 'revisado' limit 1", [ids.t2])).rows[0].id;
+    await as(ids.tec2, async (c) => {
+      await c.query("update ordenes set valor_mano_obra = 150000 where id = $1", [id]);
+      const r = await c.query(
+        "update ordenes set etapa = 'cobrado', metodo_pago = 'efectivo' where id = $1 returning total_cobrado, valor_revision_cobrado, reparacion_aceptada",
+        [id],
+      );
+      assert.equal(r.rows[0].reparacion_aceptada, true);
+      assert.equal(r.rows[0].valor_revision_cobrado, 0);
+      assert.equal(r.rows[0].total_cobrado, 150000);
+    });
+  });
+
+  test("comisión fija también cuando solo se cobra la revisión", async () => {
+    const id = (await db.query("select id from ordenes where tecnico_id = $1 and etapa = 'revisado' limit 1", [ids.t2])).rows[0].id;
+    await as(ids.tec2, async (c) => {
+      const r = await c.query(
+        "update ordenes set etapa = 'cobrado', metodo_pago = 'efectivo' where id = $1 returning total_cobrado, comision_tecnico",
+        [id],
+      );
+      assert.equal(r.rows[0].total_cobrado, 30000);
+      assert.equal(r.rows[0].comision_tecnico, 25000);
+    });
+  });
+});
+
+describe("registro rápido de lead", () => {
+  const campana = async () => (await db.query("select id from campanas order by nombre limit 1")).rows[0].id;
+
+  test("el admin crea cliente y orden en un paso", async () => {
+    const camp = await campana();
+    await as(ids.admin, async (c) => {
+      const { rows } = await c.query("select * from crear_lead('Nuevo Cliente', '311 222 3344', $1, 'nevera', 'No enfría')", [camp]);
+      assert.equal(rows[0].cliente_existia, false);
+      const o = (await c.query("select etapa, campana_id, valor_revision from ordenes where id = $1", [rows[0].orden_id])).rows[0];
+      assert.equal(o.etapa, "lead_nuevo");
+      assert.equal(o.campana_id, camp);
+      assert.equal(o.valor_revision, 30000);
+      const cl = (await c.query("select telefono_whatsapp from clientes where id = $1", [rows[0].cliente_id])).rows[0];
+      assert.equal(cl.telefono_whatsapp, "573112223344");
+    });
+  });
+
+  test("si el teléfono ya existe, reutiliza el cliente", async () => {
+    const camp = await campana();
+    const existente = (await db.query("select id from clientes where telefono_whatsapp = '573000000001'")).rows[0].id;
+    await as(ids.admin, async (c) => {
+      const { rows } = await c.query("select * from crear_lead('María F.', '+57 300 000 0001', $1, 'lavadora', 'Otra falla')", [camp]);
+      assert.equal(rows[0].cliente_existia, true);
+      assert.equal(rows[0].cliente_id, existente);
+    });
+  });
+
+  test("un técnico no puede registrar leads", async () => {
+    const camp = await campana();
+    await assert.rejects(
+      as(ids.tec1, (c) => c.query("select * from crear_lead('X', '3110000000', $1, 'nevera', 'x')", [camp])),
+      /Solo un administrador/,
+    );
+  });
+
+  test("valida teléfono y datos obligatorios", async () => {
+    await assert.rejects(as(ids.admin, (c) => c.query("select * from crear_lead('X', '12', null, 'nevera', 'x')")), /teléfono/);
+    await assert.rejects(as(ids.admin, (c) => c.query("select * from crear_lead('', '3110000000', null, 'nevera', 'x')")), /nombre/);
   });
 });
 

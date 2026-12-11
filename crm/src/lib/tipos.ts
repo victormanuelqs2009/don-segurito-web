@@ -41,7 +41,26 @@ export interface Orden {
   costo_repuestos: number;
   total_cobrado: number;
   comision_tecnico: number | null;
+  comprobante_pago_path: string | null;
   created_at: string;
+  updated_at: string;
+}
+
+export type Plataforma = "meta" | "referido" | "organico" | "otro";
+
+export interface Campana {
+  id: string;
+  nombre: string;
+  plataforma: Plataforma;
+  mensaje_whatsapp: string | null;
+  activa: boolean;
+}
+
+export interface TecnicoResumen {
+  id: string;
+  nombre: string;
+  color: string;
+  activo: boolean;
 }
 
 export interface Cliente {

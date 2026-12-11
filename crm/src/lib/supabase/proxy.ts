@@ -2,7 +2,7 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { supabaseEnv } from "./env";
 
-const RUTAS_PUBLICAS = ["/login", "/offline"];
+const RUTAS_PUBLICAS = ["/login", "/estado"];
 
 /**
  * Refresca la sesión de Supabase en cada petición y manda al login a quien
@@ -10,7 +10,21 @@ const RUTAS_PUBLICAS = ["/login", "/offline"];
  */
 export async function updateSession(request: NextRequest) {
   let response = NextResponse.next({ request });
-  const { url, key } = supabaseEnv();
+  const path = request.nextUrl.pathname;
+  const esPublica = RUTAS_PUBLICAS.some((r) => path === r || path.startsWith(`${r}/`));
+
+  let env: { url: string; key: string };
+  try {
+    env = supabaseEnv();
+  } catch {
+    // Sin configuración válida: mostrar la página de diagnóstico.
+    if (esPublica) return response;
+    const destino = request.nextUrl.clone();
+    destino.pathname = "/estado";
+    destino.search = "";
+    return NextResponse.redirect(destino);
+  }
+  const { url, key } = env;
 
   const supabase = createServerClient(url, key, {
     cookies: {
@@ -29,8 +43,6 @@ export async function updateSession(request: NextRequest) {
   // No pongas código entre createServerClient y getClaims().
   const { data } = await supabase.auth.getClaims();
   const conSesion = Boolean(data?.claims?.sub);
-  const path = request.nextUrl.pathname;
-  const esPublica = RUTAS_PUBLICAS.some((r) => path === r || path.startsWith(`${r}/`));
 
   if (!conSesion && !esPublica) {
     const destino = request.nextUrl.clone();

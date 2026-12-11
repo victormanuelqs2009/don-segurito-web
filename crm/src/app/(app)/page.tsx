@@ -54,7 +54,7 @@ export default async function InicioPage() {
   const totalPorCobrar = (porCobrar.data ?? []).reduce((s, o) => s + o.total_cobrado, 0);
 
   return (
-    <div className="space-y-6">
+    <div className="mx-auto max-w-3xl space-y-6">
       <div>
         <p className="text-sm text-gray-500">{primeraMayuscula(fechaLargaHoy())}</p>
         <h1 className="text-2xl font-bold text-gray-900">Hola, {usuario.nombre.split(" ")[0]}</h1>
@@ -128,7 +128,8 @@ function Seccion({ titulo, vacio, children }: { titulo: string; vacio: string; c
 function TarjetaOrden({ orden, extra, mostrarTecnico }: { orden: FilaOrden; extra: string; mostrarTecnico: boolean }) {
   const etapa = etapaInfo(orden.etapa);
   return (
-    <li className="rounded-2xl bg-white p-4 shadow-sm">
+    <li>
+      <Link href={`/ordenes/${orden.id}`} className="block rounded-2xl bg-white p-4 shadow-sm active:bg-gray-50">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <p className="truncate font-semibold text-gray-900">{orden.clientes?.nombre ?? "Cliente"}</p>
@@ -152,6 +153,7 @@ function TarjetaOrden({ orden, extra, mostrarTecnico }: { orden: FilaOrden; extr
           <span className={`mt-1 inline-block rounded-full px-2 py-0.5 text-[11px] font-medium ${etapa.color}`}>{etapa.nombre}</span>
         </div>
       </div>
+      </Link>
     </li>
   );
 }
