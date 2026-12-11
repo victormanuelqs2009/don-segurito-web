@@ -186,3 +186,8 @@ select {
   background-size: 1.15rem;
   padding-right: 2.5rem !important;
 }
+
+/* Que ningún contenido largo ensanche la página en celulares pequeños */
+.grid > * {
+  min-width: 0;
+}

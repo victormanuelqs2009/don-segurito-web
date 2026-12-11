@@ -49,7 +49,7 @@ function TarjetaCita({ c, esAdmin, onEditar, compacta }: { c: Cita; esAdmin: boo
     <div
       draggable={esAdmin}
       onDragStart={(e) => e.dataTransfer.setData("text/plain", c.id)}
-      className="rounded-xl border-l-4 bg-white p-2.5 shadow-sm"
+      className="rounded-xl border-l-4 bg-white p-3 shadow-sm"
       style={{ borderLeftColor: color }}
     >
       <Link href={`/ordenes/${c.id}`} className="block">
@@ -68,7 +68,11 @@ function TarjetaCita({ c, esAdmin, onEditar, compacta }: { c: Cita; esAdmin: boo
       <div className="mt-1 flex items-center justify-between gap-2">
         <InsigniaEtapa etapa={c.etapa} />
         {esAdmin && (
-          <button type="button" onClick={() => onEditar(c)} className="text-xs font-semibold text-marca">
+          <button
+            type="button"
+            onClick={() => onEditar(c)}
+            className="-my-1 -mr-1.5 min-h-9 rounded-lg px-2.5 text-xs font-bold text-marca hover:bg-marca-claro"
+          >
             Mover
           </button>
         )}
@@ -235,17 +239,24 @@ export function Calendario({ dias, dia, hoy, vista, citas, porAgendar, tecnicos,
       )}
 
       {esAdmin && porAgendar.length > 0 && (
-        <section className="mt-6">
-          <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-gray-500">Por agendar ({porAgendar.length})</h2>
-          <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-            {porAgendar.map((c) => (
-              <li key={c.id}>
-                <TarjetaCita c={c} esAdmin onEditar={setEditando} compacta />
-              </li>
-            ))}
-          </ul>
-          <p className="mt-2 text-xs text-gray-500">En el computador también puedes arrastrarlas a un día.</p>
-        </section>
+        <details className="tarjeta group mt-6 overflow-hidden" open={porAgendar.length <= 4}>
+          <summary className="sin-flecha flex min-h-14 cursor-pointer items-center gap-3 px-4 font-bold text-gray-900 hover:bg-gray-50">
+            Por agendar
+            <span className="rounded-full bg-acento-claro px-2 py-0.5 text-xs font-bold text-acento-oscuro tabular-nums">{porAgendar.length}</span>
+            <span className="ml-auto text-sm font-semibold text-marca group-open:hidden">Ver</span>
+            <span className="ml-auto hidden text-sm font-semibold text-gray-500 group-open:inline">Ocultar</span>
+          </summary>
+          <div className="border-t border-gray-100 bg-gray-50 p-3">
+            <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+              {porAgendar.map((c) => (
+                <li key={c.id}>
+                  <TarjetaCita c={c} esAdmin onEditar={setEditando} compacta />
+                </li>
+              ))}
+            </ul>
+            <p className="mt-2 text-xs text-gray-500">En el computador también puedes arrastrarlas a un día.</p>
+          </div>
+        </details>
       )}
 
       {editando && (

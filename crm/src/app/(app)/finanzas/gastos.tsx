@@ -4,6 +4,7 @@ import { useActionState, useRef, useState, useTransition } from "react";
 import { formatoCOP } from "@/lib/formato";
 import type { Campana } from "@/lib/tipos";
 import { claseBoton, claseInput, Etiqueta, MensajeError, MensajeOk } from "@/components/ui";
+import { Icono } from "@/components/icono";
 import { borrarGasto, crearGasto, type EstadoGasto } from "./actions";
 
 export type Gasto = {
@@ -84,9 +85,9 @@ export function Gastos({ gastos: todos, campanas, fechaSugerida }: { gastos: Gas
                         setError(r.error ?? null);
                       })
                     }
-                    className="rounded-lg px-2 py-1 text-rose-600 active:bg-rose-50"
+                    className="-mr-2 grid h-10 w-10 place-items-center rounded-lg text-gray-400 hover:bg-rose-50 hover:text-rose-600 active:bg-rose-50"
                   >
-                    ✕
+                    <Icono nombre="basura" className="h-5 w-5" />
                   </button>
                 )}
               </div>
