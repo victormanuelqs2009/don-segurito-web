@@ -23,7 +23,32 @@ const NOMBRES: Record<Gasto["categoria"], string> = {
   otros: "Otros",
 };
 
-export function Gastos({ gastos, campanas, fechaSugerida }: { gastos: Gasto[]; campanas: Campana[]; fechaSugerida: string }) {
+/** Junta los gastos automáticos de Meta (uno por día) en una línea por campaña. */
+function agrupar(gastos: Gasto[]): (Gasto & { dias?: number })[] {
+  const meta = new Map<string, Gasto & { dias: number; desde: string }>();
+  const resto: (Gasto & { dias?: number })[] = [];
+  for (const g of gastos) {
+    if (g.origen !== "meta_api") {
+      resto.push(g);
+      continue;
+    }
+    const clave = g.campanas?.nombre ?? "";
+    const actual = meta.get(clave);
+    if (actual) {
+      actual.valor += g.valor;
+      actual.dias += 1;
+      if (g.fecha > actual.fecha) actual.fecha = g.fecha;
+      if (g.fecha < actual.desde) actual.desde = g.fecha;
+    } else {
+      meta.set(clave, { ...g, id: `meta-${clave}`, dias: 1, desde: g.fecha });
+    }
+  }
+  const agrupados = [...meta.values()].map((g) => ({ ...g, fecha: g.desde === g.fecha ? g.fecha : `${g.desde} a ${g.fecha}` }));
+  return [...agrupados, ...resto];
+}
+
+export function Gastos({ gastos: todos, campanas, fechaSugerida }: { gastos: Gasto[]; campanas: Campana[]; fechaSugerida: string }) {
+  const gastos = agrupar(todos);
   const [estado, accion, enviando] = useActionState<EstadoGasto, FormData>(crearGasto, {});
   const [categoria, setCategoria] = useState<Gasto["categoria"]>("pauta");
   const [error, setError] = useState<string | null>(null);
@@ -44,7 +69,7 @@ export function Gastos({ gastos, campanas, fechaSugerida }: { gastos: Gasto[]; c
                 <p className="truncate text-xs text-gray-500">
                   {g.fecha}
                   {g.nota ? ` · ${g.nota}` : ""}
-                  {g.origen === "meta_api" ? " · Meta (automático)" : ""}
+                  {g.origen === "meta_api" ? ` · Meta (automático)${g.dias && g.dias > 1 ? `, ${g.dias} días` : ""}` : ""}
                 </p>
               </div>
               <div className="flex shrink-0 items-center gap-2">

@@ -5,6 +5,7 @@ import { requireAdmin } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { mensajeDeErrorDb } from "@/lib/errores";
 import { aPesos } from "@/lib/formato";
+import { metaConfigurado, sincronizarMeta } from "@/lib/meta";
 
 export interface EstadoGasto {
   error?: string;
@@ -46,4 +47,14 @@ export async function borrarGasto(id: string): Promise<EstadoGasto> {
   if (!count) return { error: "No se pudo borrar (los gastos traídos de Meta no se borran a mano)." };
   revalidatePath("/finanzas");
   return {};
+}
+
+export async function sincronizarMetaAhora(): Promise<{ ok: boolean; mensaje: string }> {
+  await requireAdmin();
+  if (!metaConfigurado()) {
+    return { ok: false, mensaje: "Meta Ads aún no está conectado. Sigue la guía de la Fase 5 para poner el token en Vercel." };
+  }
+  const r = await sincronizarMeta(await createClient(), "manual");
+  revalidatePath("/finanzas");
+  return r;
 }

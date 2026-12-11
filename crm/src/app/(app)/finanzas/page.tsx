@@ -6,6 +6,8 @@ import { formatoCOP, formatoPorcentaje, hoyBogota, nombreMes, PLATAFORMAS, rango
 import type { Campana, Plataforma } from "@/lib/tipos";
 import { MensajeError, Tarjeta } from "@/components/ui";
 import { Gastos, type Gasto } from "./gastos";
+import { MetaAds, type UltimaSync } from "./meta-ads";
+import { metaConfigurado } from "@/lib/meta";
 
 export const metadata: Metadata = { title: "Finanzas" };
 
@@ -67,7 +69,7 @@ export default async function FinanzasPage({ searchParams }: PageProps<"/finanza
   const { desde, hasta } = rangoMes(mes);
   const supabase = await createClient();
 
-  const [resumenR, campanasR, gastosR, activasR] = await Promise.all([
+  const [resumenR, campanasR, gastosR, activasR, syncR] = await Promise.all([
     supabase.rpc("resumen_financiero", { p_desde: desde, p_hasta: hasta }).single<Resumen>(),
     supabase.rpc("finanzas_por_campana", { p_desde: desde, p_hasta: hasta }),
     supabase
@@ -79,6 +81,12 @@ export default async function FinanzasPage({ searchParams }: PageProps<"/finanza
       .order("created_at", { ascending: false })
       .returns<Gasto[]>(),
     supabase.from("campanas").select("id, nombre, plataforma, mensaje_whatsapp, activa").order("activa", { ascending: false }).order("nombre").returns<Campana[]>(),
+    supabase
+      .from("sincronizaciones_meta")
+      .select("created_at, origen, ok, filas, mensaje")
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle<NonNullable<UltimaSync>>(),
   ]);
 
   const error = resumenR.error ?? campanasR.error ?? gastosR.error;
@@ -143,9 +151,14 @@ export default async function FinanzasPage({ searchParams }: PageProps<"/finanza
           </p>
         </Tarjeta>
 
+        <div className="space-y-4">
+        <Tarjeta titulo="Meta Ads">
+          <MetaAds configurado={metaConfigurado()} ultima={syncR.data ?? null} />
+        </Tarjeta>
         <Tarjeta titulo="Gastos del mes">
           <Gastos gastos={gastosR.data ?? []} campanas={(activasR.data ?? []).filter((c) => c.activa)} fechaSugerida={fechaSugerida} />
         </Tarjeta>
+        </div>
       </div>
 
       <Tarjeta titulo="Resultados por campaña">
