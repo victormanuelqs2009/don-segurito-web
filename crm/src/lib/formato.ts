@@ -142,3 +142,49 @@ export function totalAlCobrar(o: { total_cobrado: number; valor_revision_cobrado
   const huboReparacion = o.valor_mano_obra > 0 || o.total_repuestos_cliente > 0;
   return huboReparacion ? o.total_cobrado - o.valor_revision_cobrado : o.total_cobrado;
 }
+
+// ---------- Fechas para la agenda (todas en hora de Bogotá, UTC-5) ----------
+
+/** "AAAA-MM-DD" de hoy en Bogotá. */
+export function hoyBogota(ahora = new Date()): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: ZONA_HORARIA }).format(ahora);
+}
+
+/** "AAAA-MM-DD" (Bogotá) de una fecha ISO. */
+export function diaBogota(iso: string): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: ZONA_HORARIA }).format(new Date(iso));
+}
+
+export function sumarDias(dia: string, n: number): string {
+  const d = new Date(`${dia}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+
+/** Lunes de la semana de ese día. */
+export function lunesDe(dia: string): string {
+  const d = new Date(`${dia}T12:00:00Z`);
+  const dow = (d.getUTCDay() + 6) % 7; // lunes = 0
+  return sumarDias(dia, -dow);
+}
+
+/** Inicio del día en Bogotá como ISO UTC. */
+export function inicioDiaIso(dia: string): string {
+  return new Date(`${dia}T00:00:00-05:00`).toISOString();
+}
+
+export function nombreDia(dia: string, formato: "corto" | "largo" = "corto"): string {
+  const d = new Date(`${dia}T12:00:00-05:00`);
+  return new Intl.DateTimeFormat("es-CO", {
+    timeZone: ZONA_HORARIA,
+    weekday: formato === "corto" ? "short" : "long",
+    day: "numeric",
+    month: formato === "corto" ? undefined : "long",
+  }).format(d);
+}
+
+/** Cambia el día de una fecha ISO conservando la hora (Bogotá). */
+export function moverADia(iso: string, dia: string): string {
+  const hora = aInputFechaHora(iso).slice(11, 16) || "09:00";
+  return new Date(`${dia}T${hora}:00-05:00`).toISOString();
+}
