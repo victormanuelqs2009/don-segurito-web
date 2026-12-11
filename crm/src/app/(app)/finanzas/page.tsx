@@ -2,11 +2,12 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { requireAdmin } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
-import { formatoCOP, formatoPorcentaje, hoyBogota, nombreMes, PLATAFORMAS, rangoMes, sumarMeses } from "@/lib/formato";
-import type { Campana, Plataforma } from "@/lib/tipos";
+import { formatoCOP, formatoPorcentaje, hoyBogota, inicioDiaIso, nombreMes, rangoMes, sumarDias, sumarMeses } from "@/lib/formato";
+import type { Campana } from "@/lib/tipos";
 import { MensajeError, Tarjeta } from "@/components/ui";
 import { Gastos, type Gasto } from "./gastos";
 import { MetaAds, type UltimaSync } from "./meta-ads";
+import { Resultados, type FilaCampana, type FilaMeta, type Lead, type Venta } from "./resultados";
 import { metaConfigurado } from "@/lib/meta";
 
 export const metadata: Metadata = { title: "Finanzas" };
@@ -23,17 +24,6 @@ type Resumen = {
   leads: number;
 };
 
-type FilaCampana = {
-  campana_id: string | null;
-  nombre: string;
-  plataforma: Plataforma | null;
-  activa: boolean | null;
-  leads: number;
-  cobradas: number;
-  ingresos: number;
-  utilidad_ordenes: number;
-  pauta: number;
-};
 
 const VACIO: Resumen = {
   ingresos: 0,
@@ -46,14 +36,6 @@ const VACIO: Resumen = {
   ordenes_cobradas: 0,
   leads: 0,
 };
-
-function dividir(a: number, b: number): number | null {
-  return a && b ? a / b : null;
-}
-
-function copOGuion(v: number | null) {
-  return v === null ? "—" : formatoCOP(Math.round(v));
-}
 
 function roas(ingresos: number, pauta: number) {
   if (!pauta) return "—";
@@ -69,7 +51,12 @@ export default async function FinanzasPage({ searchParams }: PageProps<"/finanza
   const { desde, hasta } = rangoMes(mes);
   const supabase = await createClient();
 
-  const [resumenR, campanasR, gastosR, activasR, syncR] = await Promise.all([
+  const inicio = inicioDiaIso(desde);
+  const fin = inicioDiaIso(sumarDias(hasta, 1));
+  const porNivel = (nivel: "campaign" | "adset" | "ad") =>
+    supabase.rpc("meta_por_nivel", { p_desde: desde, p_hasta: hasta, p_nivel: nivel }).then((x) => (x.data ?? []) as FilaMeta[]);
+
+  const [resumenR, campanasR, gastosR, activasR, syncR, metaCampana, metaConjunto, metaAnuncio, ventasR, leadsR] = await Promise.all([
     supabase.rpc("resumen_financiero", { p_desde: desde, p_hasta: hasta }).single<Resumen>(),
     supabase.rpc("finanzas_por_campana", { p_desde: desde, p_hasta: hasta }),
     supabase
@@ -87,11 +74,28 @@ export default async function FinanzasPage({ searchParams }: PageProps<"/finanza
       .order("created_at", { ascending: false })
       .limit(1)
       .maybeSingle<NonNullable<UltimaSync>>(),
+    porNivel("campaign"),
+    porNivel("adset"),
+    porNivel("ad"),
+    supabase
+      .from("ordenes")
+      .select("id, numero, fecha_cobro, total_cobrado, clientes(nombre), campanas(nombre), tecnicos(nombre)")
+      .eq("etapa", "cobrado")
+      .gte("fecha_cobro", inicio)
+      .lt("fecha_cobro", fin)
+      .order("fecha_cobro", { ascending: false })
+      .returns<Venta[]>(),
+    supabase
+      .from("ordenes")
+      .select("id, numero, created_at, etapa, clientes(nombre), campanas(nombre)")
+      .gte("created_at", inicio)
+      .lt("created_at", fin)
+      .order("created_at", { ascending: false })
+      .returns<Lead[]>(),
   ]);
 
   const error = resumenR.error ?? campanasR.error ?? gastosR.error;
   const r = resumenR.data ?? VACIO;
-  const filas = ((campanasR.data ?? []) as FilaCampana[]).filter((f) => f.leads || f.cobradas || f.pauta);
   const tasaCierre = formatoPorcentaje(r.ordenes_cobradas, r.leads);
   const fechaSugerida = mes === mesActual ? hoy : desde;
 
@@ -161,85 +165,15 @@ export default async function FinanzasPage({ searchParams }: PageProps<"/finanza
         </div>
       </div>
 
-      <Tarjeta titulo="Resultados por campaña">
-        {filas.length ? (
-          <>
-            {/* Celular: tarjetas */}
-            <ul className="space-y-3 lg:hidden">
-              {filas.map((f) => (
-                <li key={f.campana_id ?? "sin"} className="rounded-xl border border-gray-100 p-3">
-                  <div className="mb-2 flex items-baseline justify-between gap-2">
-                    <p className="font-semibold text-gray-900">{f.nombre}</p>
-                    <p className="text-xs text-gray-500">{f.plataforma ? PLATAFORMAS[f.plataforma] : ""}</p>
-                  </div>
-                  <dl className="grid grid-cols-3 gap-x-3 gap-y-2 text-sm">
-                    <Dato t="Leads" v={String(f.leads)} />
-                    <Dato t="Cobradas" v={String(f.cobradas)} />
-                    <Dato t="Cierre" v={formatoPorcentaje(f.cobradas, f.leads)} />
-                    <Dato t="Pauta" v={formatoCOP(f.pauta)} />
-                    <Dato t="Costo/lead" v={copOGuion(dividir(f.pauta, f.leads))} />
-                    <Dato t="Costo/cliente" v={copOGuion(dividir(f.pauta, f.cobradas))} />
-                    <Dato t="Ingresos" v={formatoCOP(f.ingresos)} />
-                    <Dato t="Utilidad" v={formatoCOP(f.utilidad_ordenes - f.pauta)} />
-                    <Dato t="ROAS" v={roas(f.ingresos, f.pauta)} fuerte />
-                  </dl>
-                </li>
-              ))}
-            </ul>
-
-            {/* Computador: tabla */}
-            <div className="hidden overflow-x-auto lg:block">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b border-gray-200 text-left text-xs uppercase tracking-wide text-gray-500">
-                    <th className="py-2 pr-3">Campaña</th>
-                    <th className="px-3 py-2 text-right">Leads</th>
-                    <th className="px-3 py-2 text-right">Cobradas</th>
-                    <th className="px-3 py-2 text-right">Cierre</th>
-                    <th className="px-3 py-2 text-right">Pauta</th>
-                    <th className="px-3 py-2 text-right">Costo por lead</th>
-                    <th className="px-3 py-2 text-right">Costo por cliente</th>
-                    <th className="px-3 py-2 text-right">Ingresos</th>
-                    <th className="px-3 py-2 text-right" title="Utilidad de las órdenes menos la pauta">
-                      Utilidad
-                    </th>
-                    <th className="py-2 pl-3 text-right">ROAS</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-gray-100">
-                  {filas.map((f) => (
-                    <tr key={f.campana_id ?? "sin"}>
-                      <td className="py-2 pr-3">
-                        <p className="font-medium text-gray-900">{f.nombre}</p>
-                        <p className="text-xs text-gray-500">
-                          {f.plataforma ? PLATAFORMAS[f.plataforma] : "Órdenes sin campaña"}
-                          {f.activa === false ? " · inactiva" : ""}
-                        </p>
-                      </td>
-                      <td className="px-3 py-2 text-right">{f.leads}</td>
-                      <td className="px-3 py-2 text-right">{f.cobradas}</td>
-                      <td className="px-3 py-2 text-right">{formatoPorcentaje(f.cobradas, f.leads)}</td>
-                      <td className="px-3 py-2 text-right">{formatoCOP(f.pauta)}</td>
-                      <td className="px-3 py-2 text-right">{copOGuion(dividir(f.pauta, f.leads))}</td>
-                      <td className="px-3 py-2 text-right">{copOGuion(dividir(f.pauta, f.cobradas))}</td>
-                      <td className="px-3 py-2 text-right">{formatoCOP(f.ingresos)}</td>
-                      <td className={`px-3 py-2 text-right ${f.utilidad_ordenes - f.pauta < 0 ? "text-red-600" : ""}`}>
-                        {formatoCOP(f.utilidad_ordenes - f.pauta)}
-                      </td>
-                      <td className="py-2 pl-3 text-right font-semibold">{roas(f.ingresos, f.pauta)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <p className="mt-3 text-xs text-gray-500">
-              ROAS = ingresos ÷ pauta (3,0x quiere decir que cada $1 de publicidad trajo $3 cobrados). Costo por cliente = pauta ÷ órdenes cobradas.
-            </p>
-          </>
-        ) : (
-          <p className="text-sm text-gray-500">No hay leads, cobros ni pauta este mes.</p>
-        )}
-      </Tarjeta>
+      <Resultados
+        mes={mes}
+        campanas={(campanasR.data ?? []) as FilaCampana[]}
+        meta={{ campaign: metaCampana, adset: metaConjunto, ad: metaAnuncio }}
+        ventas={ventasR.data ?? []}
+        leads={leadsR.data ?? []}
+        opciones={(activasR.data ?? []).map((c) => ({ id: c.id, nombre: c.activa ? c.nombre : `${c.nombre} (inactiva)` }))}
+        metaConectado={metaConfigurado()}
+      />
     </div>
   );
 }
@@ -260,15 +194,6 @@ function Linea({ texto, valor, fuerte }: { texto: string; valor: number; fuerte?
     <div className={`flex justify-between gap-3 ${fuerte ? "border-t border-gray-200 pt-2 font-semibold text-gray-900" : "text-gray-700"}`}>
       <dt>{texto}</dt>
       <dd className={valor < 0 ? "text-red-600" : ""}>{valor < 0 ? `− ${formatoCOP(-valor)}` : formatoCOP(valor)}</dd>
-    </div>
-  );
-}
-
-function Dato({ t, v, fuerte }: { t: string; v: string; fuerte?: boolean }) {
-  return (
-    <div>
-      <dt className="text-xs text-gray-500">{t}</dt>
-      <dd className={fuerte ? "font-bold text-gray-900" : "text-gray-900"}>{v}</dd>
     </div>
   );
 }
