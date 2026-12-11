@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.donsegurito.app",
+      "sha256_cert_fingerprints": [
+        "36:74:6D:3C:21:F9:73:8A:5A:D6:3B:A7:A4:F8:B6:88:40:0A:20:B1:0E:24:91:89:B9:38:71:81:D5:E4:C6:53"
+      ]
+    }
+  }
+]

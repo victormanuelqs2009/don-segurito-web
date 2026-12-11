@@ -1,0 +1,65 @@
+plugins {
+    id "com.android.application"
+}
+
+// Datos de la app. La APK solo abre app.donsegurito.com a pantalla completa
+// (Trusted Web Activity): toda la lógica sigue en la web.
+def host = "app.donsegurito.com"
+def versionCodigo = (System.getenv("VERSION_CODE") ?: "1").toInteger()
+
+android {
+    namespace "com.donsegurito.app"
+    compileSdk 35
+
+    defaultConfig {
+        applicationId "com.donsegurito.app"
+        minSdk 21
+        targetSdk 35
+        versionCode versionCodigo
+        versionName "1.0.${versionCodigo}"
+
+        manifestPlaceholders = [
+            hostName        : host,
+            defaultUrl      : "https://${host}/",
+            launcherName    : "Don Segurito",
+            themeColor      : "#0C1F3D",
+            navColor        : "#FFFFFF",
+            backgroundColor : "#FFFFFF",
+        ]
+        resValue "string", "app_name", "Don Segurito"
+        resValue "string", "asset_statements", """
+            [{ \\"relation\\": [\\"delegate_permission/common.handle_all_urls\\"],
+               \\"target\\": {\\"namespace\\": \\"web\\", \\"site\\": \\"https://${host}\\"} }]
+        """
+    }
+
+    // La llave de firma llega por variables de entorno (secretos de GitHub);
+    // nunca se guarda en el repositorio.
+    signingConfigs {
+        release {
+            def archivo = System.getenv("ANDROID_KEYSTORE_PATH")
+            if (archivo) {
+                storeFile file(archivo)
+                storePassword System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                keyAlias System.getenv("ANDROID_KEY_ALIAS") ?: "donsegurito"
+                keyPassword System.getenv("ANDROID_KEY_PASSWORD") ?: System.getenv("ANDROID_KEYSTORE_PASSWORD")
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            if (System.getenv("ANDROID_KEYSTORE_PATH")) signingConfig signingConfigs.release
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation "com.google.androidbrowserhelper:androidbrowserhelper:2.5.0"
+}
