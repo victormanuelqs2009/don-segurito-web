@@ -1,4 +1,4 @@
-import type { Etapa, TipoEquipo } from "./tipos";
+import type { Etapa, MetodoPago, Plataforma, TipoEquipo } from "./tipos";
 
 export const ZONA_HORARIA = "America/Bogota";
 
@@ -78,4 +78,67 @@ export function enlaceWhatsApp(telefono: string, mensaje?: string): string {
   const digitos = telefono.replace(/\D/g, "");
   const numero = digitos.length === 10 && digitos.startsWith("3") ? `57${digitos}` : digitos;
   return `https://wa.me/${numero}${mensaje ? `?text=${encodeURIComponent(mensaje)}` : ""}`;
+}
+
+export const METODOS_PAGO: { valor: MetodoPago; nombre: string }[] = [
+  { valor: "efectivo", nombre: "Efectivo" },
+  { valor: "nequi", nombre: "Nequi" },
+  { valor: "daviplata", nombre: "Daviplata" },
+  { valor: "transferencia", nombre: "Transferencia" },
+  { valor: "otro", nombre: "Otro" },
+];
+
+/** Igual que public.metodo_requiere_comprobante en la base de datos. */
+export function requiereComprobante(metodo: MetodoPago | null | undefined): boolean {
+  return metodo === "transferencia" || metodo === "nequi" || metodo === "daviplata";
+}
+
+export const PLATAFORMAS: Record<Plataforma, string> = {
+  meta: "Meta (Facebook/Instagram)",
+  referido: "Referido",
+  organico: "Orgánico",
+  otro: "Otro",
+};
+
+/** Etapas a las que un técnico puede mover una orden (igual que en la base de datos). */
+export const ETAPAS_TECNICO: Etapa[] = ["revisado", "cotizado", "reparacion_aprobada", "terminado"];
+
+/** Siguiente etapa natural del flujo (sin contar perdido). */
+export function siguienteEtapa(etapa: Etapa): Etapa | null {
+  const flujo: Etapa[] = ["lead_nuevo", "revision_agendada", "revisado", "cotizado", "reparacion_aprobada", "terminado", "cobrado"];
+  const i = flujo.indexOf(etapa);
+  return i >= 0 && i < flujo.length - 1 ? flujo[i + 1] : null;
+}
+
+/** ISO -> valor para <input type="datetime-local"> en hora de Bogotá. */
+export function aInputFechaHora(iso: string | null | undefined): string {
+  if (!iso) return "";
+  const d = new Date(new Date(iso).getTime() - 5 * 60 * 60 * 1000);
+  return d.toISOString().slice(0, 16);
+}
+
+/** Valor de <input type="datetime-local"> (hora de Bogotá) -> ISO. */
+export function deInputFechaHora(valor: string | null | undefined): string | null {
+  if (!valor) return null;
+  const d = new Date(`${valor}:00-05:00`);
+  return Number.isNaN(d.getTime()) ? null : d.toISOString();
+}
+
+/** "573001234567" -> "300 123 4567" */
+export function formatoTelefono(tel: string): string {
+  const d = tel.replace(/\D/g, "");
+  const local = d.startsWith("57") && d.length === 12 ? d.slice(2) : d;
+  return local.length === 10 ? `${local.slice(0, 3)} ${local.slice(3, 6)} ${local.slice(6)}` : tel;
+}
+
+/** Convierte "30.000" o "$ 30,000" a 30000. Vacío -> 0. */
+export function aPesos(valor: FormDataEntryValue | null): number {
+  const n = Number(String(valor ?? "").replace(/[^0-9]/g, ""));
+  return Number.isFinite(n) ? n : 0;
+}
+
+/** Total que se cobrará: si hay mano de obra o repuestos, hubo reparación y la revisión no se cobra. */
+export function totalAlCobrar(o: { total_cobrado: number; valor_revision_cobrado: number; valor_mano_obra: number; total_repuestos_cliente: number }) {
+  const huboReparacion = o.valor_mano_obra > 0 || o.total_repuestos_cliente > 0;
+  return huboReparacion ? o.total_cobrado - o.valor_revision_cobrado : o.total_cobrado;
 }
