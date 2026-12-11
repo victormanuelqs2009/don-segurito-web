@@ -9,6 +9,7 @@ export const MENU_PRINCIPAL: ItemMenu[] = [
 
 export const MENU_ADMIN: ItemMenu[] = [
   { href: "/finanzas", nombre: "Finanzas", icono: "finanzas", soloAdmin: true },
+  { href: "/campanas", nombre: "Campañas", icono: "campanas", soloAdmin: true },
   { href: "/comisiones", nombre: "Comisiones", icono: "comisiones", soloAdmin: true },
   { href: "/administracion", nombre: "Administración", icono: "admin", soloAdmin: true },
 ];

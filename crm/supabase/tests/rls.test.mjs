@@ -579,6 +579,37 @@ describe("meta ads", () => {
     });
   });
 
+  test("campanas_diario: un dato por día con lo de Meta y las órdenes de campañas Meta", async () => {
+    await as(ids.admin, async (c) => {
+      await sync(c);
+      const dias = (await c.query("select * from campanas_diario('2026-12-04', '2026-12-07')")).rows;
+      assert.equal(dias.length, 4, "incluye los días sin datos");
+      const d5 = dias.find((d) => d.fecha.toISOString().startsWith("2026-12-05"));
+      const d6 = dias.find((d) => d.fecha.toISOString().startsWith("2026-12-06"));
+      assert.equal(Number(d5.inversion), 30000);
+      assert.equal(Number(d6.inversion), 12000);
+      assert.equal(Number(d5.impresiones), 2000);
+      assert.equal(Number(d5.conversaciones), 6);
+      assert.equal(Number(dias[0].inversion), 0);
+
+      // Leads, revisiones y ventas cuentan solo órdenes de campañas Meta, en hora de Colombia
+      const total = (q) => c.query(q).then((r) => r.rows.reduce((t, f) => t + Number(Object.values(f)[0]), 0));
+      const esperadoLeads = await total(`select count(*) from ordenes o join campanas ca on ca.id = o.campana_id
+        where ca.plataforma = 'meta' and (o.created_at at time zone 'America/Bogota')::date between '2026-11-01' and '2026-12-31'`);
+      const mes = (await c.query("select * from campanas_diario('2026-11-01', '2026-12-31')")).rows;
+      assert.equal(mes.reduce((t, d) => t + d.leads, 0), esperadoLeads);
+      const esperadoRev = await total(`select count(*) from ordenes o join campanas ca on ca.id = o.campana_id
+        where ca.plataforma = 'meta' and o.etapa <> 'perdido' and o.fecha_revision is not null
+          and (o.fecha_revision at time zone 'America/Bogota')::date between '2026-11-01' and '2026-12-31'`);
+      assert.equal(mes.reduce((t, d) => t + d.revisiones, 0), esperadoRev);
+    });
+    await assert.rejects(as(ids.tec1, (c) => c.query("select * from campanas_diario('2026-12-01', '2026-12-06')")), /administrador/);
+    await assert.rejects(as(ids.admin, (c) => c.query("select * from campanas_diario('2026-12-06', '2026-12-01')")), /inválido/);
+    await as(ids.tec1, async (c) => {
+      assert.equal((await c.query("select campanas_primer_dia() d")).rows[0].d, null);
+    });
+  });
+
   test("vincular: el anuncio gana sobre el conjunto y la campaña", async () => {
     await as(ids.admin, async (c) => {
       await sync(c);

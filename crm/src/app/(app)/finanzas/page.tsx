@@ -2,13 +2,11 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { requireAdmin } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
-import { formatoCOP, formatoPorcentaje, hoyBogota, inicioDiaIso, nombreMes, rangoMes, sumarDias, sumarMeses } from "@/lib/formato";
+import { formatoCOP, formatoPorcentaje, hoyBogota, nombreMes, rangoMes, sumarMeses } from "@/lib/formato";
 import type { Campana } from "@/lib/tipos";
 import { MensajeError, Tarjeta } from "@/components/ui";
 import { Gastos, type Gasto } from "./gastos";
-import { MetaAds, type UltimaSync } from "./meta-ads";
-import { Resultados, type FilaCampana, type FilaMeta, type Lead, type Venta } from "./resultados";
-import { metaConfigurado } from "@/lib/meta";
+import { Icono } from "@/components/icono";
 
 export const metadata: Metadata = { title: "Finanzas" };
 
@@ -51,14 +49,8 @@ export default async function FinanzasPage({ searchParams }: PageProps<"/finanza
   const { desde, hasta } = rangoMes(mes);
   const supabase = await createClient();
 
-  const inicio = inicioDiaIso(desde);
-  const fin = inicioDiaIso(sumarDias(hasta, 1));
-  const porNivel = (nivel: "campaign" | "adset" | "ad") =>
-    supabase.rpc("meta_por_nivel", { p_desde: desde, p_hasta: hasta, p_nivel: nivel }).then((x) => (x.data ?? []) as FilaMeta[]);
-
-  const [resumenR, campanasR, gastosR, activasR, syncR, metaCampana, metaConjunto, metaAnuncio, ventasR, leadsR] = await Promise.all([
+  const [resumenR, gastosR, activasR] = await Promise.all([
     supabase.rpc("resumen_financiero", { p_desde: desde, p_hasta: hasta }).single<Resumen>(),
-    supabase.rpc("finanzas_por_campana", { p_desde: desde, p_hasta: hasta }),
     supabase
       .from("gastos")
       .select("id, fecha, categoria, valor, nota, origen, campanas(nombre)")
@@ -68,45 +60,19 @@ export default async function FinanzasPage({ searchParams }: PageProps<"/finanza
       .order("created_at", { ascending: false })
       .returns<Gasto[]>(),
     supabase.from("campanas").select("id, nombre, plataforma, mensaje_whatsapp, activa").order("activa", { ascending: false }).order("nombre").returns<Campana[]>(),
-    supabase
-      .from("sincronizaciones_meta")
-      .select("created_at, origen, ok, filas, mensaje")
-      .order("created_at", { ascending: false })
-      .limit(1)
-      .maybeSingle<NonNullable<UltimaSync>>(),
-    porNivel("campaign"),
-    porNivel("adset"),
-    porNivel("ad"),
-    supabase
-      .from("ordenes")
-      .select("id, numero, fecha_cobro, total_cobrado, clientes(nombre), campanas(nombre), tecnicos(nombre)")
-      .eq("etapa", "cobrado")
-      .gte("fecha_cobro", inicio)
-      .lt("fecha_cobro", fin)
-      .order("fecha_cobro", { ascending: false })
-      .returns<Venta[]>(),
-    supabase
-      .from("ordenes")
-      .select("id, numero, created_at, etapa, clientes(nombre), campanas(nombre)")
-      .gte("created_at", inicio)
-      .lt("created_at", fin)
-      .order("created_at", { ascending: false })
-      .returns<Lead[]>(),
   ]);
 
-  const error = resumenR.error ?? campanasR.error ?? gastosR.error;
+  const error = resumenR.error ?? gastosR.error;
   const r = resumenR.data ?? VACIO;
-  const conversaciones = metaCampana.reduce((t, f) => t + Number(f.conversaciones ?? 0), 0);
-  const inversionMeta = metaCampana.reduce((t, f) => t + Number(f.inversion ?? 0), 0);
-  const tasaCierre = formatoPorcentaje(r.ordenes_cobradas, r.leads);
   const fechaSugerida = mes === mesActual ? hoy : desde;
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between gap-2">
-        <h1 className="text-2xl font-extrabold text-gray-900">Finanzas</h1>
-        <Link href="/comisiones" className="text-sm font-semibold text-marca">
-          Liquidar comisiones →
+      <div className="flex items-end justify-between gap-2">
+        <h1 className="text-2xl font-extrabold text-gray-900 md:text-[28px]">Finanzas</h1>
+        <Link href="/comisiones" className="inline-flex min-h-10 items-center gap-1 rounded-lg text-sm font-semibold text-marca">
+          Liquidar comisiones
+          <Icono nombre="derecha" className="h-4 w-4" />
         </Link>
       </div>
 
@@ -138,11 +104,7 @@ export default async function FinanzasPage({ searchParams }: PageProps<"/finanza
           tono={r.utilidad_neta < 0 ? "malo" : "bueno"}
         />
         <Indicador titulo="Pauta" valor={formatoCOP(r.pauta)} detalle={`ROAS ${roas(r.ingresos, r.pauta)}`} />
-        <Indicador
-          titulo="Conversaciones Meta"
-          valor={conversaciones.toLocaleString("es-CO")}
-          detalle={`${conversaciones && inversionMeta ? `${formatoCOP(Math.round(inversionMeta / conversaciones))} c/u · ` : ""}${r.leads} leads en la app (cierre ${tasaCierre})`}
-        />
+        <Indicador titulo="Otros gastos" valor={formatoCOP(r.otros_gastos)} detalle="Transporte, herramientas y otros" />
       </div>
 
       <div className="grid gap-4 lg:grid-cols-2">
@@ -157,28 +119,27 @@ export default async function FinanzasPage({ searchParams }: PageProps<"/finanza
             <Linea texto="Utilidad neta" valor={r.utilidad_neta} fuerte />
           </dl>
           <p className="mt-3 text-xs text-gray-500">
-            Cuenta las órdenes cobradas en el mes (fecha de cobro) y los gastos con fecha del mes. Los leads son las órdenes creadas en el mes.
+            Cuenta las órdenes cobradas en el mes (fecha de cobro) y los gastos con fecha del mes.
           </p>
         </Tarjeta>
 
         <div className="space-y-4">
-        <Tarjeta titulo="Meta Ads">
-          <MetaAds configurado={metaConfigurado()} ultima={syncR.data ?? null} />
-        </Tarjeta>
+        <Link href="/campanas" className="tarjeta pulsable flex items-center gap-3 p-4 hover:shadow-md">
+          <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-marca-claro text-marca">
+            <Icono nombre="campanas" className="h-6 w-6" />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block font-bold text-gray-900">Campañas de Meta</span>
+            <span className="block text-sm text-gray-500">Leads, inversión por día, embudo y resultados por anuncio</span>
+          </span>
+          <Icono nombre="derecha" className="h-5 w-5 text-gray-400" />
+        </Link>
         <Tarjeta titulo="Gastos del mes">
           <Gastos gastos={gastosR.data ?? []} campanas={(activasR.data ?? []).filter((c) => c.activa)} fechaSugerida={fechaSugerida} />
         </Tarjeta>
         </div>
       </div>
 
-      <Resultados
-        mes={mes}
-        campanas={(campanasR.data ?? []) as FilaCampana[]}
-        meta={{ campaign: metaCampana, adset: metaConjunto, ad: metaAnuncio }}
-        ventas={ventasR.data ?? []}
-        leads={leadsR.data ?? []}
-        metaConectado={metaConfigurado()}
-      />
     </div>
   );
 }
@@ -188,7 +149,7 @@ function Indicador({ titulo, valor, detalle, tono }: { titulo: string; valor: st
   return (
     <div className="tarjeta p-4">
       <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">{titulo}</p>
-      <p className={`mt-1 text-xl font-bold ${color}`}>{valor}</p>
+      <p className={`mt-1 text-xl font-extrabold tabular-nums ${color}`}>{valor}</p>
       <p className="mt-0.5 text-xs text-gray-500">{detalle}</p>
     </div>
   );
