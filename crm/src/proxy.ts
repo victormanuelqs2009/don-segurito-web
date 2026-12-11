@@ -8,6 +8,6 @@ export async function proxy(request: NextRequest) {
 export const config = {
   matcher: [
     // Todo menos archivos estáticos, íconos, manifest y service worker.
-    "/((?!_next/static|_next/image|favicon.ico|apple-icon.png|icon-.*\\.png|logo-.*\\.png|manifest.webmanifest|sw.js|offline.html).*)",
+    "/((?!_next/static|_next/image|favicon.ico|apple-icon.png|icon-.*\\.png|logo-.*\\.png|manifest.webmanifest|sw.js|offline.html|\\.well-known).*)",
   ],
 };
