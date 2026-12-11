@@ -5,7 +5,7 @@ import { requireUsuario } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { EQUIPOS, formatoCOP, formatoFechaHora, formatoTelefono } from "@/lib/formato";
 import type { Campana, Cliente, Etapa, TipoEquipo } from "@/lib/tipos";
-import { BotonWhatsApp, InsigniaEtapa, Tarjeta, Volver } from "@/components/ui";
+import { BotonWhatsApp, InsigniaEtapa, Tarjeta, Volver, Avatar } from "@/components/ui";
 import { FormCliente, FormNuevaOrden } from "./formularios";
 
 export const metadata: Metadata = { title: "Cliente" };
@@ -27,14 +27,12 @@ export default async function ClientePage({ params }: PageProps<"/clientes/[id]"
   const { id } = await params;
   const supabase = await createClient();
 
-  const { data: cliente } = await supabase
-    .from("clientes")
-    .select("*, campanas(nombre)")
-    .eq("id", id)
-    .maybeSingle<Cliente & { created_at: string; campanas: { nombre: string } | null }>();
-  if (!cliente) notFound();
-
-  const [{ data: ordenes }, { data: campanas }] = await Promise.all([
+  const [{ data: cliente }, { data: ordenes }, { data: campanas }] = await Promise.all([
+    supabase
+      .from("clientes")
+      .select("*, campanas(nombre)")
+      .eq("id", id)
+      .maybeSingle<Cliente & { created_at: string; campanas: { nombre: string } | null }>(),
     supabase
       .from("ordenes")
       .select("id, numero, etapa, tipo_equipo, equipo_o_problema, total_cobrado, created_at, tecnicos(nombre)")
@@ -45,6 +43,7 @@ export default async function ClientePage({ params }: PageProps<"/clientes/[id]"
       ? supabase.from("campanas").select("id, nombre, plataforma, mensaje_whatsapp, activa").order("nombre").returns<Campana[]>()
       : Promise.resolve({ data: [] as Campana[] }),
   ]);
+  if (!cliente) notFound();
 
   const nombreCorto = cliente.nombre.split(" ")[0];
   const totalHistorico = (ordenes ?? []).filter((o) => o.etapa === "cobrado").reduce((s, o) => s + o.total_cobrado, 0);
@@ -52,13 +51,16 @@ export default async function ClientePage({ params }: PageProps<"/clientes/[id]"
   return (
     <div className="mx-auto max-w-2xl space-y-4">
       <Volver href="/clientes" texto="Clientes" />
-      <div>
-        <h1 className="text-2xl font-bold text-gray-900">{cliente.nombre}</h1>
+      <div className="flex items-start gap-4">
+        <Avatar nombre={cliente.nombre} className="h-14 w-14 text-lg" />
+        <div className="min-w-0">
+        <h1 className="text-2xl font-extrabold text-gray-900">{cliente.nombre}</h1>
         <p className="text-gray-600">{formatoTelefono(cliente.telefono_whatsapp)}</p>
         {(cliente.direccion || cliente.barrio) && (
           <p className="text-sm text-gray-500">{[cliente.direccion, cliente.barrio].filter(Boolean).join(" · ")}</p>
         )}
         {esAdmin && cliente.campanas && <p className="text-sm text-gray-500">Llegó por: {cliente.campanas.nombre}</p>}
+        </div>
       </div>
 
       <div className="grid gap-2 sm:grid-cols-2">
@@ -110,7 +112,7 @@ export default async function ClientePage({ params }: PageProps<"/clientes/[id]"
           <Tarjeta titulo="Nueva orden para este cliente">
             <FormNuevaOrden clienteId={cliente.id} campanaId={cliente.campana_id} campanas={(campanas ?? []).filter((c) => c.activa)} />
           </Tarjeta>
-          <details className="rounded-2xl bg-white p-4 shadow-sm">
+          <details className="tarjeta p-4">
             <summary className="cursor-pointer text-sm font-semibold uppercase tracking-wide text-gray-500">Editar datos</summary>
             <div className="mt-3">
               <FormCliente cliente={cliente} campanas={campanas ?? []} />

@@ -5,7 +5,8 @@ import { requireUsuario } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { EQUIPOS, formatoCOP, formatoFechaHora, formatoTelefono, METODOS_PAGO, totalAlCobrar } from "@/lib/formato";
 import type { Campana, Cliente, Orden, TecnicoResumen } from "@/lib/tipos";
-import { BotonWhatsApp, InsigniaEtapa, MensajeOk, PuntoTecnico, Tarjeta, Volver } from "@/components/ui";
+import { BotonWhatsApp, IconoEquipo, InsigniaEtapa, MensajeOk, PuntoTecnico, Tarjeta, Volver, claseBotonSecundario } from "@/components/ui";
+import { Icono } from "@/components/icono";
 import { reabrirOrden } from "../actions";
 import { CambioEtapa, FormAsignacion, FormCobro, FormPerdida, FormTrabajo } from "./formularios";
 import { Fotos, Repuestos, type Foto, type Repuesto } from "./repuestos-fotos";
@@ -31,23 +32,19 @@ export default async function OrdenPage({ params, searchParams }: PageProps<"/or
   const sp = await searchParams;
   const supabase = await createClient();
 
-  const { data: orden } = await supabase
-    .from("ordenes")
-    .select("*, clientes(*), tecnicos(nombre, color), campanas(nombre)")
-    .eq("id", id)
-    .maybeSingle<OrdenDetalle>();
-  if (!orden) notFound();
-
-  const [tecnicos, campanas, comprobante, repuestos, filasFotos] = await Promise.all([
+  // Todas las consultas van en paralelo: cada ida y vuelta a Supabase cuenta.
+  const [{ data: orden }, tecnicos, campanas, repuestos, filasFotos] = await Promise.all([
+    supabase
+      .from("ordenes")
+      .select("*, clientes(*), tecnicos(nombre, color), campanas(nombre)")
+      .eq("id", id)
+      .maybeSingle<OrdenDetalle>(),
     esAdmin
       ? supabase.from("tecnicos").select("id, nombre, color, activo").order("nombre").returns<TecnicoResumen[]>()
       : Promise.resolve({ data: [] as TecnicoResumen[] }),
     esAdmin
       ? supabase.from("campanas").select("id, nombre, plataforma, mensaje_whatsapp, activa").order("nombre").returns<Campana[]>()
       : Promise.resolve({ data: [] as Campana[] }),
-    orden.comprobante_pago_path
-      ? supabase.storage.from("orden-fotos").createSignedUrl(orden.comprobante_pago_path, 60 * 60)
-      : Promise.resolve({ data: null }),
     supabase
       .from("orden_repuestos")
       .select("id, descripcion, cantidad, precio_cliente, costo_negocio")
@@ -56,8 +53,20 @@ export default async function OrdenPage({ params, searchParams }: PageProps<"/or
       .returns<Repuesto[]>(),
     supabase.from("orden_fotos").select("id, descripcion, storage_path").eq("orden_id", id).order("created_at"),
   ]);
+  if (!orden) notFound();
+
   const rutas = (filasFotos.data ?? []).map((f) => f.storage_path);
-  const firmadas = rutas.length ? (await supabase.storage.from("orden-fotos").createSignedUrls(rutas, 60 * 60)).data ?? [] : [];
+  const [comprobante, firmadas] = await Promise.all([
+    orden.comprobante_pago_path
+      ? supabase.storage.from("orden-fotos").createSignedUrl(orden.comprobante_pago_path, 60 * 60)
+      : Promise.resolve({ data: null }),
+    rutas.length
+      ? supabase.storage
+          .from("orden-fotos")
+          .createSignedUrls(rutas, 60 * 60)
+          .then((r) => r.data ?? [])
+      : Promise.resolve([] as { path: string | null; signedUrl: string }[]),
+  ]);
   const fotos: Foto[] = (filasFotos.data ?? []).map((f) => ({
     id: f.id,
     descripcion: f.descripcion,
@@ -78,12 +87,13 @@ export default async function OrdenPage({ params, searchParams }: PageProps<"/or
     <div className="mx-auto max-w-2xl space-y-4">
       <Volver href="/ordenes" texto="Órdenes" />
 
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <p className="text-sm text-gray-500">
+      <div className="flex items-start gap-3">
+        <IconoEquipo tipo={orden.tipo_equipo} className="mt-1" />
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-semibold text-gray-500">
             Orden #{orden.numero} · {EQUIPOS[orden.tipo_equipo]}
           </p>
-          <h1 className="text-2xl font-bold text-gray-900">{orden.equipo_o_problema}</h1>
+          <h1 className="text-2xl font-extrabold text-gray-900">{orden.equipo_o_problema}</h1>
         </div>
         <InsigniaEtapa etapa={orden.etapa} />
       </div>
@@ -92,7 +102,7 @@ export default async function OrdenPage({ params, searchParams }: PageProps<"/or
 
       {cliente && (
         <Tarjeta titulo="Cliente">
-          <Link href={`/clientes/${cliente.id}`} className="text-lg font-semibold text-marca">
+          <Link href={`/clientes/${cliente.id}`} className="text-lg font-bold text-marca hover:underline">
             {cliente.nombre}
           </Link>
           <p className="text-sm text-gray-600">{formatoTelefono(cliente.telefono_whatsapp)}</p>
@@ -101,7 +111,8 @@ export default async function OrdenPage({ params, searchParams }: PageProps<"/or
           )}
           <div className="mt-3 flex flex-wrap gap-2">
             <BotonWhatsApp telefono={cliente.telefono_whatsapp} mensaje={mensajeCita} />
-            <a href={`tel:+${cliente.telefono_whatsapp}`} className="rounded-xl border border-gray-300 px-3 py-2 text-sm font-semibold text-gray-700">
+            <a href={`tel:+${cliente.telefono_whatsapp}`} className={`${claseBotonSecundario} min-h-11 px-3.5 py-2 text-sm`}>
+              <Icono nombre="telefono" className="h-4.5 w-4.5" />
               Llamar
             </a>
           </div>
@@ -115,9 +126,13 @@ export default async function OrdenPage({ params, searchParams }: PageProps<"/or
               <PuntoTecnico color={orden.tecnicos.color} /> {orden.tecnicos.nombre}
             </span>
           ) : (
-            <span className="text-amber-600">Sin técnico asignado</span>
+            <span className="font-semibold text-amber-700">Sin técnico asignado</span>
           )}
-          {orden.fecha_revision && <span>📅 {formatoFechaHora(orden.fecha_revision)}</span>}
+          {orden.fecha_revision && (
+            <span className="flex items-center gap-1.5">
+              <Icono nombre="calendario" className="h-4 w-4 text-gray-400" /> {formatoFechaHora(orden.fecha_revision)}
+            </span>
+          )}
           {esAdmin && orden.campanas && <span>Campaña: {orden.campanas.nombre}</span>}
         </div>
         <CambioEtapa orden={orden} esAdmin={esAdmin} />

@@ -91,7 +91,7 @@ export default async function ComisionesPage({ searchParams }: PageProps<"/comis
   return (
     <div className="space-y-4">
       <Volver href="/finanzas" texto="Finanzas" />
-      <h1 className="text-xl font-bold">Liquidar comisiones</h1>
+      <h1 className="text-2xl font-extrabold text-gray-900">Liquidar comisiones</h1>
 
       <Tarjeta>
         <form method="get" className="grid gap-3 sm:grid-cols-[2fr_1fr_1fr_auto] sm:items-end">
@@ -130,7 +130,7 @@ export default async function ComisionesPage({ searchParams }: PageProps<"/comis
         </Tarjeta>
       ) : (
         <>
-          <div className="rounded-2xl bg-white p-4 shadow-sm">
+          <div className="tarjeta p-4">
             <div className="flex items-center gap-2">
               <PuntoTecnico color={tecnico.color} />
               <p className="font-semibold text-gray-900">{tecnico.nombre}</p>

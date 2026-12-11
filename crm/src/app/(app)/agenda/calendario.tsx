@@ -113,7 +113,7 @@ export function Calendario({ dias, dia, hoy, vista, citas, porAgendar, tecnicos,
   return (
     <div className={pendiente ? "opacity-80" : ""}>
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-2xl font-bold text-gray-900">{esAdmin ? "Agenda" : "Mi agenda"}</h1>
+        <h1 className="text-2xl font-extrabold text-gray-900">{esAdmin ? "Agenda" : "Mi agenda"}</h1>
         <div className="flex rounded-xl bg-white p-1 shadow-sm">
           {(["dia", "semana"] as const).map((v) => (
             <Link
@@ -265,7 +265,7 @@ export function Calendario({ dias, dia, hoy, vista, citas, porAgendar, tecnicos,
 }
 
 function ListaDia({ citas, esAdmin, onEditar }: { citas: Cita[]; esAdmin: boolean; onEditar: (c: Cita) => void }) {
-  if (!citas.length) return <p className="rounded-2xl bg-white p-4 text-center text-sm text-gray-500 shadow-sm">Sin citas.</p>;
+  if (!citas.length) return <p className="tarjeta p-4 text-center text-sm text-gray-500">Sin citas.</p>;
   return (
     <ul className="space-y-2">
       {citas.map((c) => (

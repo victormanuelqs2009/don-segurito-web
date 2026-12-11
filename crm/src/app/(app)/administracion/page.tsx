@@ -33,7 +33,7 @@ export default async function AdministracionPage() {
 
   return (
     <div className="mx-auto max-w-2xl space-y-4">
-      <h1 className="text-2xl font-bold text-gray-900">Administración</h1>
+      <h1 className="text-2xl font-extrabold text-gray-900">Administración</h1>
 
       <Tarjeta titulo="Campañas">
         {campanas?.length ? (

@@ -13,13 +13,13 @@ export default async function EstadoPage() {
 
   return (
     <main className="mx-auto max-w-lg px-5 py-10">
-      <h1 className="mb-1 text-2xl font-bold text-gray-900">Estado de la configuración</h1>
+      <h1 className="mb-1 text-2xl font-extrabold text-gray-900">Estado de la configuración</h1>
       <p className={`mb-6 font-medium ${todoOk ? "text-emerald-700" : "text-rose-700"}`}>
         {todoOk ? "Todo bien: la app está conectada con Supabase." : "Hay algo por corregir:"}
       </p>
       <ul className="space-y-3">
         {chequeos.map((c) => (
-          <li key={c.titulo} className="rounded-2xl bg-white p-4 shadow-sm">
+          <li key={c.titulo} className="tarjeta p-4">
             <p className="font-semibold text-gray-900">
               {c.ok ? "✅" : "❌"} {c.titulo}
             </p>
