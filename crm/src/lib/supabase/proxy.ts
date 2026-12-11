@@ -2,7 +2,8 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { supabaseEnv } from "./env";
 
-const RUTAS_PUBLICAS = ["/login", "/estado"];
+// /api/cron se protege con CRON_SECRET (no usa sesión).
+const RUTAS_PUBLICAS = ["/login", "/estado", "/api/cron"];
 
 /**
  * Refresca la sesión de Supabase en cada petición y manda al login a quien
