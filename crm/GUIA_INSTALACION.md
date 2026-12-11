@@ -141,9 +141,14 @@ Business Manager donde está la cuenta publicitaria.
    **Empleado** → Crear.
 3. Con `crm` seleccionado: **Asignar activos → Cuentas publicitarias** → elige
    la cuenta de Don Segurito → activa solo **Ver rendimiento** → Guardar.
-4. **Generar nuevo token** → elige la app `CRM Don Segurito` → caducidad
-   **Nunca** → marca el permiso **ads_read** → Generar.
-5. Copia el token (empieza por `EAA...`). Meta solo lo muestra una vez; si lo
+4. Con `crm` seleccionado otra vez: **Asignar activos → Apps** → elige
+   `CRM Don Segurito` → activa **Desarrollar app** (o control total) → Guardar.
+   Sin este paso, al generar el token sale "No hay permisos disponibles".
+5. **Generar nuevo token** → elige la app `CRM Don Segurito` → caducidad
+   **Nunca** → marca el permiso **ads_read** → Generar. (Si `ads_read` no
+   aparece en la lista: en developers.facebook.com abre la app → **Agregar
+   producto** → **API de marketing**, y vuelve a intentar.)
+6. Copia el token (empieza por `EAA...`). Meta solo lo muestra una vez; si lo
    pierdes, genera otro.
 
 ### F3. El número de la cuenta publicitaria
