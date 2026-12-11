@@ -537,6 +537,59 @@ describe("finanzas", () => {
   });
 });
 
+describe("meta ads", () => {
+  const filas = (valor) =>
+    JSON.stringify([
+      { campaign_id: "120200001", campaign_name: "Nevera que no enfría", fecha: "2026-12-05", valor },
+      { campaign_id: "120200002", campaign_name: "Campaña nueva de Meta", fecha: "2026-12-05", valor: 15000.4 },
+    ]);
+
+  test("el admin sincroniza: enlaza por nombre, crea las que faltan y no duplica", async () => {
+    await as(ids.admin, async (c) => {
+      const r = (await c.query("select * from registrar_gasto_meta($1::jsonb, '2026-12-01', '2026-12-05')", [filas(42000)])).rows[0];
+      assert.equal(r.filas, 2);
+      assert.equal(r.campanas_nuevas, 1);
+      const nevera = (await c.query("select meta_campaign_id from campanas where nombre = 'Nevera que no enfría'")).rows[0];
+      assert.equal(nevera.meta_campaign_id, "120200001");
+      // Repetir con otro valor actualiza, no duplica
+      const r2 = (await c.query("select * from registrar_gasto_meta($1::jsonb, '2026-12-01', '2026-12-05')", [filas(50000)])).rows[0];
+      assert.equal(r2.campanas_nuevas, 0);
+      const g = (await c.query("select valor, categoria, campana_id is not null enlazado from gastos where external_id = '120200001:2026-12-05'")).rows;
+      assert.equal(g.length, 1);
+      assert.equal(g[0].valor, 50000);
+      assert.equal(g[0].categoria, "pauta");
+      assert.ok(g[0].enlazado);
+      assert.equal(await count(c, "select count(*) n from gastos where external_id = '120200002:2026-12-05' and valor = 15000"), 1);
+      assert.equal(await count(c, "select count(*) n from sincronizaciones_meta where ok"), 2);
+      // Gasto en cero lo quita
+      await c.query("select * from registrar_gasto_meta($1::jsonb, '2026-12-01', '2026-12-05')", [filas(0)]);
+      assert.equal(await count(c, "select count(*) n from gastos where external_id = '120200001:2026-12-05'"), 0);
+    });
+  });
+
+  test("el servidor (llave secreta) puede sincronizar", async () => {
+    const client = await db.connect();
+    try {
+      await client.query("begin");
+      await client.query("set local role service_role");
+      await client.query("select set_config('request.jwt.claims', $1, true)", [JSON.stringify({ role: "service_role" })]);
+      const r = (await client.query("select * from registrar_gasto_meta($1::jsonb, '2026-12-01', '2026-12-05', 'automatica')", [filas(1000)])).rows[0];
+      assert.equal(r.filas, 2);
+      await client.query("select registrar_error_meta('Token vencido', 'automatica')");
+    } finally {
+      await client.query("rollback");
+      client.release();
+    }
+  });
+
+  test("ni técnicos ni anónimos pueden sincronizar ni ver el historial", async () => {
+    await assert.rejects(as(ids.tec1, (c) => c.query("select * from registrar_gasto_meta($1::jsonb, '2026-12-01', '2026-12-05')", [filas(1)])), /administrador/);
+    await assert.rejects(as(ids.tec1, (c) => c.query("select registrar_error_meta('x')")), /administrador/);
+    await assert.rejects(as(null, (c) => c.query("select * from registrar_gasto_meta($1::jsonb, '2026-12-01', '2026-12-05')", [filas(1)])), /permission denied/);
+    await as(ids.tec1, async (c) => assert.equal(await count(c, "select count(*) n from sincronizaciones_meta"), 0));
+  });
+});
+
 describe("admin", () => {
   test("ve todo", async () => {
     const total = await count(db, "select count(*) n from ordenes");
