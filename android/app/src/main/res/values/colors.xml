@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="fondo_icono">#FFFFFF</color>
+    <color name="barra_estado">#0C1F3D</color>
+    <color name="barra_navegacion">#FFFFFF</color>
+    <color name="fondo_inicio">#FFFFFF</color>
 </resources>

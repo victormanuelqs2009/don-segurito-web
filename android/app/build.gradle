@@ -2,6 +2,9 @@ plugins {
     id "com.android.application"
 }
 
+// Ojo: los colores de la barra y del inicio van como recursos en
+// res/values/colors.xml; la librería los lee como @color, no como texto.
+
 // Datos de la app. La APK solo abre app.donsegurito.com a pantalla completa
 // (Trusted Web Activity): toda la lógica sigue en la web.
 def host = "app.donsegurito.com"
@@ -22,9 +25,6 @@ android {
             hostName        : host,
             defaultUrl      : "https://${host}/",
             launcherName    : "Don Segurito",
-            themeColor      : "#0C1F3D",
-            navColor        : "#FFFFFF",
-            backgroundColor : "#FFFFFF",
         ]
         resValue "string", "app_name", "Don Segurito"
         resValue "string", "asset_statements", """

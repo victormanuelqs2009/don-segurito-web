@@ -57,20 +57,63 @@ jobs:
           "$ANDROID_HOME"/build-tools/$(ls "$ANDROID_HOME"/build-tools | sort -V | tail -1)/apksigner verify --print-certs "$APK" | grep -i sha-256
           cp "$APK" "$RUNNER_TEMP/DonSegurito.apk"
 
+      - name: Sin llave, se prueba la APK sin firmar (con firma de depuración)
+        if: env.ANDROID_KEYSTORE_PATH == ''
+        run: gradle assembleDebug --no-daemon && cp app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/DonSegurito.apk"
+
       - uses: actions/upload-artifact@v4
-        if: env.ANDROID_KEYSTORE_PATH != ''
         with:
           name: DonSegurito-apk
           path: ${{ runner.temp }}/DonSegurito.apk
 
+
+  # Instala la APK en un emulador Android, la abre y revisa que no se cierre sola.
+  probar:
+    needs: apk
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: DonSegurito-apk
+      - name: Habilitar KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 33
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          script: |
+            adb install -r DonSegurito.apk
+            adb logcat -c
+            adb shell am start -W -n com.donsegurito.app/com.google.androidbrowserhelper.trusted.LauncherActivity
+            sleep 20
+            adb logcat -d > logcat.txt || true
+            if grep -q "FATAL EXCEPTION" logcat.txt; then grep -A30 "FATAL EXCEPTION" logcat.txt; exit 1; fi
+            adb shell dumpsys activity activities | grep -iE "mResumedActivity|topResumedActivity" || true
+            echo "La app abrio sin cerrarse."
+
+  # Solo si la prueba pasó: publica la APK firmada en Releases.
+  publicar:
+    needs: [apk, probar]
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    env:
+      VERSION_CODE: ${{ github.run_number }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: DonSegurito-apk
       - name: Publicar en Releases
-        if: env.ANDROID_KEYSTORE_PATH != '' && github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="android-v1.0.${VERSION_CODE}"
-          gh release create "$TAG" "$RUNNER_TEMP/DonSegurito.apk" \
+          gh release create "$TAG" DonSegurito.apk \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "App Android Don Segurito 1.0.${VERSION_CODE}" \
-            --notes "Descarga DonSegurito.apk desde el celular e instálala (permite instalar apps de origen desconocido)." \
+            --notes "Descarga DonSegurito.apk desde el celular e instálala encima de la anterior (permite instalar apps de origen desconocido)." \
             --latest
