@@ -177,7 +177,6 @@ export default async function FinanzasPage({ searchParams }: PageProps<"/finanza
         meta={{ campaign: metaCampana, adset: metaConjunto, ad: metaAnuncio }}
         ventas={ventasR.data ?? []}
         leads={leadsR.data ?? []}
-        opciones={(activasR.data ?? []).map((c) => ({ id: c.id, nombre: c.activa ? c.nombre : `${c.nombre} (inactiva)` }))}
         metaConectado={metaConfigurado()}
       />
     </div>

@@ -181,12 +181,10 @@ Luego **Deployments → ⋯ en el último → Redeploy**.
 ### F6. Probar
 
 1. En la app, **Finanzas → Meta Ads → Sincronizar ahora**. Debe decir
-   "Listo: N días de gasto actualizados".
+   "Listo: N registros por anuncio y N conversaciones".
 2. Las campañas de Meta aparecen solas en la app (con el mismo nombre) y su
    gasto, conversaciones y clics quedan en esa campaña. Cuando registres un lead
-   que llegó por un anuncio, elige esa campaña. Solo si quieres separar anuncios
-   de una misma campaña de Meta, usa "Vinculada a" en **Finanzas → Resultados →
-   Meta: Anuncio**.
+   que llegó por un anuncio, elige esa campaña.
 3. Desde ese momento **no registres a mano la pauta de Meta** (se contaría dos
    veces). Si ya habías anotado a mano recargas de Meta de este mes o del
    anterior, bórralas en Finanzas.
