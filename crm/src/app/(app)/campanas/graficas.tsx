@@ -11,23 +11,12 @@ export type Dia = {
   ventas: number;
 };
 
-type Serie = {
-  clave: "inversion" | "leads" | "revisiones";
-  titulo: string;
-  forma: "barras" | "linea";
-  color: string;
-  dinero?: boolean;
-};
+// Colores validados (separación para daltonismo); el texto siempre va en gris/negro.
+const C = { inversion: "#9cc0ee", leads: "#ef7a1a", revisiones: "#0f9d7a" };
 
-// Un color por medida (validado: separación para daltonismo y contraste con texto aparte).
-const SERIES: Serie[] = [
-  { clave: "inversion", titulo: "Inversión por día", forma: "barras", color: "#1f6fd1", dinero: true },
-  { clave: "leads", titulo: "Leads por día", forma: "linea", color: "#ef7a1a" },
-  { clave: "revisiones", titulo: "Revisiones agendadas por día", forma: "barras", color: "#0f9d7a" },
-];
-
-const ALTO = 132;
-const M = { arriba: 8, abajo: 22, izq: 44, der: 8 };
+const ALTO_MOVIL = 250;
+const ALTO_PC = 330;
+const M = { arriba: 12, abajo: 24, izq: 46, der: 30 };
 
 const fmtDia = (f: string, o: Intl.DateTimeFormatOptions) =>
   new Intl.DateTimeFormat("es-CO", { timeZone: "UTC", ...o }).format(new Date(`${f}T12:00:00Z`)).replace(".", "");
@@ -106,115 +95,124 @@ export function GraficasDiarias({ dias }: { dias: Dia[] }) {
 
   const actual = foco !== null ? puntos[foco] : null;
 
+  // Dos escalas: la plata a la izquierda; leads y revisiones (conteos) a la derecha.
+  const escPlata = escala(Math.max(0, ...puntos.map((p) => p.inversion)), true);
+  const escConteo = escala(Math.max(0, ...puntos.map((p) => Math.max(p.leads, p.revisiones))));
+  const ALTO = ancho > 600 ? ALTO_PC : ALTO_MOVIL;
+  const altoPlot = ALTO - M.arriba - M.abajo;
+  const yPlata = (v: number) => M.arriba + altoPlot * (1 - v / escPlata.tope);
+  const yConteo = (v: number) => M.arriba + altoPlot * (1 - v / escConteo.tope);
+  const base = M.arriba + altoPlot;
+  const anchoBarra = Math.max(1, Math.min(26, paso * 0.62));
+  const camino = puntos.map((p, i) => `${i ? "L" : "M"}${xCentro(i).toFixed(1)},${yConteo(p.leads).toFixed(1)}`).join("");
+  const totales = puntos.reduce(
+    (t, p) => ({ inversion: t.inversion + p.inversion, leads: t.leads + p.leads, revisiones: t.revisiones + p.revisiones }),
+    { inversion: 0, leads: 0, revisiones: 0 },
+  );
+  const radioPunto = Math.max(3.5, Math.min(5, paso * 0.4));
+
   return (
     <div ref={caja} className="relative">
-      {/* Lectura del punto tocado (una sola para las tres gráficas) */}
-      <div className="sticky top-14 z-10 -mx-1 mb-2 min-h-12 rounded-xl bg-white/95 px-1 py-1 backdrop-blur md:top-0" aria-live="polite">
-        {actual ? (
-          <div className="flex flex-wrap items-baseline gap-x-4 gap-y-0.5 text-sm">
-            <span className="w-full text-xs font-semibold text-gray-500 first-letter:uppercase">{etiquetaPunto(actual)}</span>
-            {SERIES.map((s) => (
-              <span key={s.clave} className="flex items-center gap-1.5">
-                <span className="h-0.5 w-3 rounded-full" style={{ background: s.color }} />
-                <b className="font-extrabold text-gray-900 tabular-nums">{s.dinero ? formatoCOP(actual[s.clave]) : actual[s.clave]}</b>
-                <span className="text-gray-500">{s.clave === "inversion" ? "invertido" : s.clave}</span>
-              </span>
-            ))}
-          </div>
-        ) : (
-          <p className="pt-1 text-sm text-gray-500">
-            Toca o pasa el mouse sobre las gráficas para ver cada {porSemana ? "semana" : "día"}.
-          </p>
-        )}
+      <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-sm">
+        <span className="flex items-center gap-1.5">
+          <span className="h-3 w-3 rounded-[3px]" style={{ background: C.inversion }} />
+          <span className="text-gray-600">Inversión</span>
+          <b className="font-extrabold text-gray-900 tabular-nums">{formatoCOP(totales.inversion)}</b>
+        </span>
+        <span className="flex items-center gap-1.5">
+          <span className="h-0.5 w-4 rounded-full" style={{ background: C.leads }} />
+          <span className="text-gray-600">Leads</span>
+          <b className="font-extrabold text-gray-900 tabular-nums">{totales.leads}</b>
+        </span>
+        <span className="flex items-center gap-1.5">
+          <span className="h-2.5 w-2.5 rounded-full" style={{ background: C.revisiones }} />
+          <span className="text-gray-600">Revisiones agendadas</span>
+          <b className="font-extrabold text-gray-900 tabular-nums">{totales.revisiones}</b>
+        </span>
       </div>
 
-      {ancho > 0 &&
-        SERIES.map((s) => {
-          const valores = puntos.map((p) => p[s.clave]);
-          const total = valores.reduce((t, v) => t + v, 0);
-          const { tope, pasos } = escala(Math.max(...valores, 0), s.dinero);
-          const y = (v: number) => M.arriba + (ALTO - M.arriba - M.abajo) * (1 - v / tope);
-          const base = y(0);
-          const anchoBarra = Math.max(1, Math.min(28, paso - 2));
-          const camino = valores.map((v, i) => `${i ? "L" : "M"}${xCentro(i).toFixed(1)},${y(v).toFixed(1)}`).join("");
+      {ancho > 0 && (
+        <div className="relative">
+          <svg
+            width={ancho}
+            height={ALTO}
+            className="block touch-pan-y select-none"
+            role="img"
+            aria-label={`Por ${porSemana ? "semana" : "día"}: inversión ${formatoCOP(totales.inversion)}, ${totales.leads} leads y ${totales.revisiones} revisiones agendadas en el periodo`}
+            onPointerMove={(e) => setFoco(indiceDesde(e.clientX, e.currentTarget))}
+            onPointerDown={(e) => setFoco(indiceDesde(e.clientX, e.currentTarget))}
+            onPointerLeave={(e) => e.pointerType === "mouse" && setFoco(null)}
+          >
+            {/* Líneas guía: plata a la izquierda, cantidades a la derecha */}
+            {escPlata.pasos.map((k) => (
+              <g key={`p${k}`}>
+                <line x1={M.izq} x2={ancho - M.der} y1={yPlata(escPlata.tope * k)} y2={yPlata(escPlata.tope * k)} stroke={k === 0 ? "#cdd4df" : "#eef1f6"} />
+                <text x={M.izq - 6} y={yPlata(escPlata.tope * k)} dy="0.32em" textAnchor="end" className="fill-gray-500 text-[10px] tabular-nums">
+                  {compacto(escPlata.tope * k, true)}
+                </text>
+              </g>
+            ))}
+            {escConteo.pasos.map((k) => (
+              <text key={`c${k}`} x={ancho - M.der + 6} y={yConteo(escConteo.tope * k)} dy="0.32em" className="fill-gray-500 text-[10px] tabular-nums">
+                {Math.round(escConteo.tope * k)}
+              </text>
+            ))}
 
-          return (
-            <figure key={s.clave} className="mb-4 last:mb-0">
-              <figcaption className="mb-1 flex items-baseline justify-between gap-2">
-                <span className="flex items-center gap-2 text-sm font-bold text-gray-900">
-                  {s.forma === "barras" ? (
-                    <span className="h-3 w-3 rounded-[3px]" style={{ background: s.color }} />
-                  ) : (
-                    <span className="h-0.5 w-3.5 rounded-full" style={{ background: s.color }} />
-                  )}
-                  {porSemana ? s.titulo.replace("por día", "por semana") : s.titulo}
-                </span>
-                <span className="text-sm font-extrabold text-gray-900 tabular-nums">
-                  {s.dinero ? formatoCOP(total) : total}
-                  <span className="ml-1 text-xs font-medium text-gray-500">total</span>
-                </span>
-              </figcaption>
-              <svg
-                width={ancho}
-                height={ALTO}
-                className="block touch-pan-y select-none"
-                role="img"
-                aria-label={`${s.titulo}: total ${s.dinero ? formatoCOP(total) : total}`}
-                onPointerMove={(e) => setFoco(indiceDesde(e.clientX, e.currentTarget))}
-                onPointerDown={(e) => setFoco(indiceDesde(e.clientX, e.currentTarget))}
-                onPointerLeave={(e) => e.pointerType === "mouse" && setFoco(null)}
-              >
-                {/* Líneas guía y eje Y */}
-                {pasos.map((k) => {
-                  const v = tope * k;
-                  return (
-                    <g key={k}>
-                      <line x1={M.izq} x2={ancho - M.der} y1={y(v)} y2={y(v)} stroke={k === 0 ? "#cdd4df" : "#eef1f6"} strokeWidth={1} />
-                      <text x={M.izq - 6} y={y(v)} dy="0.32em" textAnchor="end" className="fill-gray-500 text-[10px] tabular-nums">
-                        {compacto(v, s.dinero)}
-                      </text>
-                    </g>
-                  );
-                })}
+            {foco !== null && <rect x={M.izq + paso * foco} y={M.arriba} width={paso} height={altoPlot} fill="#1f6fd1" opacity={0.06} />}
 
-                {/* Marca del punto con foco */}
-                {foco !== null && <rect x={M.izq + paso * foco} y={M.arriba} width={paso} height={base - M.arriba} fill="#1f6fd1" opacity={0.06} />}
+            {/* Inversión: barras */}
+            {puntos.map((p, i) => {
+              if (!p.inversion) return null;
+              const h = Math.max(2, base - yPlata(p.inversion));
+              const r = Math.min(4, anchoBarra / 2, h);
+              const x = xCentro(i) - anchoBarra / 2;
+              const top = base - h;
+              const d = `M${x},${base}V${top + r}Q${x},${top} ${x + r},${top}H${x + anchoBarra - r}Q${x + anchoBarra},${top} ${x + anchoBarra},${top + r}V${base}Z`;
+              return <path key={i} d={d} fill={C.inversion} opacity={foco === null || foco === i ? 1 : 0.6} />;
+            })}
 
-                {s.forma === "barras"
-                  ? valores.map((v, i) => {
-                      if (!v) return null;
-                      const h = Math.max(2, base - y(v));
-                      const r = Math.min(4, anchoBarra / 2, h);
-                      const x = xCentro(i) - anchoBarra / 2;
-                      const top = base - h;
-                      // Barra con las esquinas de arriba redondeadas, pegada a la base
-                      const d = `M${x},${base}V${top + r}Q${x},${top} ${x + r},${top}H${x + anchoBarra - r}Q${x + anchoBarra},${top} ${x + anchoBarra},${top + r}V${base}Z`;
-                      return <path key={i} d={d} fill={s.color} opacity={foco === null || foco === i ? 1 : 0.55} />;
-                    })
-                  : (
-                    <>
-                      <path d={camino} fill="none" stroke={s.color} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
-                      {n <= 45 &&
-                        valores.map((v, i) => (
-                          <circle key={i} cx={xCentro(i)} cy={y(v)} r={foco === i ? 4.5 : 2.5} fill={foco === i ? s.color : "#fff"} stroke={s.color} strokeWidth={2} />
-                        ))}
-                    </>
-                  )}
+            {foco !== null && <line x1={xCentro(foco)} x2={xCentro(foco)} y1={M.arriba} y2={base} stroke="#344054" strokeDasharray="2 3" />}
 
-                {foco !== null && <line x1={xCentro(foco)} x2={xCentro(foco)} y1={M.arriba} y2={base} stroke="#344054" strokeWidth={1} strokeDasharray="2 3" />}
+            {/* Leads: línea */}
+            <path d={camino} fill="none" stroke={C.leads} strokeWidth={2.25} strokeLinejoin="round" strokeLinecap="round" />
+            {foco !== null && <circle cx={xCentro(foco)} cy={yConteo(puntos[foco].leads)} r={4.5} fill={C.leads} stroke="#fff" strokeWidth={2} />}
 
-                {/* Eje X */}
-                {puntos.map((p, i) =>
-                  i % cadaK === 0 ? (
-                    <text key={p.fecha} x={xCentro(i)} y={ALTO - 6} textAnchor="middle" className="fill-gray-500 text-[10px]">
-                      {fmtDia(p.fecha, { day: "numeric", month: "short" })}
-                    </text>
-                  ) : null,
-                )}
-              </svg>
-            </figure>
-          );
-        })}
+            {/* Revisiones agendadas: puntos */}
+            {puntos.map((p, i) =>
+              p.revisiones ? (
+                <circle key={i} cx={xCentro(i)} cy={yConteo(p.revisiones)} r={foco === i ? radioPunto + 1.5 : radioPunto} fill={C.revisiones} stroke="#fff" strokeWidth={1.5} />
+              ) : null,
+            )}
+
+            {/* Eje X */}
+            {puntos.map((p, i) =>
+              i % cadaK === 0 ? (
+                <text key={p.fecha} x={xCentro(i)} y={ALTO - 6} textAnchor="middle" className="fill-gray-500 text-[10px]">
+                  {fmtDia(p.fecha, { day: "numeric", month: "short" })}
+                </text>
+              ) : null,
+            )}
+          </svg>
+
+          {/* Recuadro del día tocado */}
+          {actual && foco !== null && (
+            <div
+              className="pointer-events-none absolute top-1 z-10 w-max max-w-[190px] rounded-xl bg-tinta px-3 py-2 text-xs text-white shadow-lg"
+              style={xCentro(foco) > ancho / 2 ? { right: ancho - xCentro(foco) + 10 } : { left: xCentro(foco) + 10 }}
+              aria-live="polite"
+            >
+              <p className="mb-1 font-bold first-letter:uppercase">{etiquetaPunto(actual)}</p>
+              <p className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-[2px]" style={{ background: C.inversion }} />Inversión: <b className="tabular-nums">{formatoCOP(actual.inversion)}</b></p>
+              <p className="flex items-center gap-1.5"><span className="h-0.5 w-2.5 rounded-full" style={{ background: C.leads }} />Leads: <b className="tabular-nums">{actual.leads}</b></p>
+              <p className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full" style={{ background: C.revisiones }} />Revisiones: <b className="tabular-nums">{actual.revisiones}</b></p>
+            </div>
+          )}
+        </div>
+      )}
+
+      <p className="mt-1 text-xs text-gray-500">
+        Plata a la izquierda; leads y revisiones a la derecha. Toca o pasa el mouse para ver cada {porSemana ? "semana" : "día"}.
+      </p>
 
       <details className="mt-3 rounded-xl border border-gray-200">
         <summary className="cursor-pointer px-3 py-2.5 text-sm font-semibold text-gray-700">Ver la tabla por {porSemana ? "semana" : "día"}</summary>
