@@ -1,36 +1,72 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Don Segurito · CRM interno
 
-## Getting Started
+App web (instalable en el celular) para registrar leads y clientes, gestionar
+órdenes de servicio, agendar revisiones y ver finanzas del negocio.
 
-First, run the development server:
+- **Stack:** Next.js (App Router) + TypeScript + Tailwind CSS, Supabase
+  (Postgres, Auth, Storage) con RLS por rol, PWA, despliegue en Vercel.
+- **Carpeta:** todo el CRM vive en `crm/`. El resto del repositorio es el sitio
+  público donsegurito.com (Firebase) y no se toca.
+- **Guía paso a paso** para crear Supabase, Vercel y el dominio:
+  [`GUIA_INSTALACION.md`](./GUIA_INSTALACION.md).
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+## Estado: Fase 1 lista
+
+| Fase | Contenido | Estado |
+| ---- | --------- | ------ |
+| 1 | Setup, base de datos, RLS, login y roles, PWA, diseño móvil | ✅ |
+| 2 | Clientes, leads, campañas, órdenes y kanban | Pendiente |
+| 3 | Calendario, técnicos, repuestos, fotos, comprobante PDF | Pendiente |
+| 4 | Panel financiero, ROAS y liquidación de comisiones | Pendiente |
+| 5 | Gasto de Meta Ads automático (Marketing API) | Pendiente |
+
+## Estructura
+
+```
+crm/
+├── src/app/            Pantallas (login, inicio y secciones)
+├── src/lib/            Supabase, sesión/roles, formato COP y fechas
+├── public/             Íconos de la app, logo, service worker, página sin conexión
+└── supabase/
+    ├── migrations/     SQL versionado (tablas, reglas, RLS, fotos, configuración)
+    ├── seed.sql        Datos de ejemplo
+    ├── borrar_datos_demo.sql
+    └── tests/          Pruebas de seguridad RLS y reglas de negocio
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## Desarrollo local (para programadores)
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+```bash
+cd crm
+npm install
+cp .env.example .env.local      # y llena las 2 variables
+npm run dev                     # http://localhost:3000
+```
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Con Docker se puede levantar Supabase local con `npx supabase start`
+(aplica migraciones y seed automáticamente).
 
-## Learn More
+### Pruebas
 
-To learn more about Next.js, take a look at the following resources:
+```bash
+npm run test:db    # pruebas RLS y reglas de negocio (necesita Postgres local)
+npm run lint
+npm run build
+```
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+`test:db` crea una base temporal `don_segurito_test`, aplica las migraciones y
+el seed, y verifica entre otras cosas que un técnico **no** puede leer ni
+modificar órdenes, clientes, repuestos, comisiones, campañas ni gastos que no
+le corresponden. Usa `TEST_DATABASE_URL` (por defecto
+`postgresql://postgres:postgres@localhost:5432/postgres`).
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Reglas de negocio clave (en la base de datos)
 
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- Dinero en pesos enteros (COP, sin decimales). Fechas en America/Bogota.
+- `valor_revision_cobrado` = 0 si el cliente aceptó la reparación; si no, el
+  valor de la revisión (30.000 por defecto).
+- `total_cobrado` = revisión cobrada + mano de obra + Σ(precio cliente × cantidad).
+- `costo_repuestos` = Σ(costo negocio × cantidad).
+- `comision_tecnico` se calcula y queda **congelada** al pasar a "cobrado".
+- Utilidad de la orden = total cobrado − costo repuestos − comisión (se mostrará
+  en Finanzas, solo admin).
