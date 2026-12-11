@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useMemo, useState } from "react";
 import { etapaInfo, formatoCOP, formatoFechaHora, formatoPorcentaje, PLATAFORMAS } from "@/lib/formato";
 import type { Etapa, Plataforma } from "@/lib/tipos";
+import { Icono } from "@/components/icono";
 
 export type FilaCampana = {
   campana_id: string | null;
@@ -371,7 +372,7 @@ export function Resultados({
   };
 
   const claseTab = (activa: boolean) =>
-    `whitespace-nowrap rounded-lg px-3 py-1.5 text-sm font-semibold ${activa ? "bg-marca text-white shadow-sm" : "text-gray-600 active:bg-gray-100"}`;
+    `whitespace-nowrap rounded-lg px-3 py-2 text-sm font-semibold ${activa ? "bg-marca text-white shadow-sm" : "text-gray-600 active:bg-gray-100"}`;
 
   return (
     <section className="tarjeta p-4">
@@ -394,10 +395,11 @@ export function Resultados({
             onChange={(e) => setBuscar(e.target.value)}
             placeholder="Buscar…"
             aria-label="Buscar"
-            className="w-full max-w-[220px] rounded-lg border border-gray-300 px-3 py-1.5 text-sm"
+            className="min-h-10 w-full max-w-[220px] rounded-xl border border-gray-300 bg-white px-3 text-sm outline-none focus:border-marca focus:ring-4 focus:ring-marca/15"
           />
-          <button type="button" onClick={exportar} className="rounded-lg border border-gray-300 px-3 py-1.5 text-sm font-semibold text-gray-700 active:bg-gray-50">
-            ⬇ CSV
+          <button type="button" onClick={exportar} className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-xl border border-gray-300 bg-white px-3 text-sm font-semibold text-gray-700 hover:bg-gray-50">
+            <Icono nombre="descargar" className="h-4 w-4" />
+            CSV
           </button>
         </div>
       </div>

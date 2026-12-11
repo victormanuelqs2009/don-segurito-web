@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { enlaceWhatsApp, formatoCOP } from "@/lib/formato";
 import { claseBotonSecundario } from "@/components/ui";
+import { Icono } from "@/components/icono";
 
 /**
  * Botones del comprobante: ver PDF y compartir por WhatsApp.
@@ -55,10 +56,16 @@ export function CompartirComprobante({
     <div className="space-y-2">
       <div className="grid grid-cols-2 gap-2">
         <a href={url} target="_blank" rel="noopener noreferrer" className={claseBotonSecundario}>
-          📄 Ver PDF
+          <Icono nombre="documento" className="h-5 w-5" />
+          Ver PDF
         </a>
-        <button type="button" onClick={compartir} className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#25D366] px-4 py-3 font-semibold text-white">
-          Enviar por WhatsApp
+        <button
+          type="button"
+          onClick={compartir}
+          className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-[#1fae53] px-4 py-2.5 font-semibold text-white shadow-[0_4px_12px_-4px_rgb(31_174_83/0.6)] hover:bg-[#189446]"
+        >
+          Enviar
+          <span className="hidden min-[380px]:inline">por WhatsApp</span>
         </button>
       </div>
       {estado && <p className="text-sm text-gray-600">{estado}</p>}

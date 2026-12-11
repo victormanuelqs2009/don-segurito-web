@@ -16,6 +16,7 @@ import {
 } from "@/lib/formato";
 import type { Campana, Etapa, MetodoPago, Orden, TecnicoResumen } from "@/lib/tipos";
 import { claseBoton, claseBotonSecundario, claseInput, Etiqueta, MensajeError, MensajeOk } from "@/components/ui";
+import { Icono } from "@/components/icono";
 import {
   cambiarEtapaForm,
   cobrarOrden,
@@ -276,7 +277,8 @@ export function FormCobro({ orden }: { orden: Orden }) {
             }}
           />
           <button type="button" onClick={() => archivo.current?.click()} className={`${claseBotonSecundario} w-full`} disabled={subiendo}>
-            {subiendo ? "Subiendo…" : ruta ? "Cambiar captura" : "📷 Subir captura"}
+            {!subiendo && !ruta && <Icono nombre="camara" className="h-5 w-5" />}
+            {subiendo ? "Subiendo…" : ruta ? "Cambiar captura" : "Subir captura"}
           </button>
           {vista && (
             // eslint-disable-next-line @next/next/no-img-element

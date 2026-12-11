@@ -6,6 +6,7 @@ import { createClient } from "@/lib/supabase/client";
 import { comprimirImagen, extension } from "@/lib/imagen";
 import { formatoCOP } from "@/lib/formato";
 import { claseBoton, claseBotonSecundario, claseInput, MensajeError } from "@/components/ui";
+import { Icono } from "@/components/icono";
 import { agregarRepuesto, borrarFoto, borrarRepuesto, registrarFoto, type EstadoAccion } from "../actions";
 
 export type Repuesto = {
@@ -184,7 +185,8 @@ export function Fotos({ ordenId, fotos, editable }: { ordenId: string; fotos: Fo
             onChange={(e) => e.target.files?.length && void subir(e.target.files)}
           />
           <button type="button" disabled={Boolean(subiendo)} onClick={() => input.current?.click()} className={`${claseBotonSecundario} w-full`}>
-            {subiendo ?? "📷 Agregar fotos"}
+            {!subiendo && <Icono nombre="camara" className="h-5 w-5" />}
+            {subiendo ?? "Agregar fotos"}
           </button>
         </>
       )}

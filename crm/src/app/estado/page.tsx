@@ -21,7 +21,7 @@ export default async function EstadoPage() {
         {chequeos.map((c) => (
           <li key={c.titulo} className="tarjeta p-4">
             <p className="font-semibold text-gray-900">
-              {c.ok ? "✅" : "❌"} {c.titulo}
+              <span aria-hidden className={c.ok ? "text-emerald-600" : "text-rose-600"}>{c.ok ? "✓" : "✕"}</span> {c.titulo}
             </p>
             <p className="mt-1 break-words text-sm text-gray-600">{c.detalle}</p>
           </li>
