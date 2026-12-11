@@ -188,3 +188,27 @@ export function moverADia(iso: string, dia: string): string {
   const hora = aInputFechaHora(iso).slice(11, 16) || "09:00";
   return new Date(`${dia}T${hora}:00-05:00`).toISOString();
 }
+
+/** "AAAA-MM" -> { desde: "AAAA-MM-01", hasta: último día } */
+export function rangoMes(mes: string): { desde: string; hasta: string } {
+  const [a, m] = mes.split("-").map(Number);
+  const ultimo = new Date(Date.UTC(a, m, 0)).getUTCDate();
+  return { desde: `${mes}-01`, hasta: `${mes}-${String(ultimo).padStart(2, "0")}` };
+}
+
+export function sumarMeses(mes: string, n: number): string {
+  const [a, m] = mes.split("-").map(Number);
+  const d = new Date(Date.UTC(a, m - 1 + n, 1));
+  return d.toISOString().slice(0, 7);
+}
+
+export function nombreMes(mes: string): string {
+  const t = new Intl.DateTimeFormat("es-CO", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(`${mes}-15T12:00:00Z`));
+  return t.charAt(0).toUpperCase() + t.slice(1);
+}
+
+/** Porcentaje entero con signo de %, o "—" si no aplica. */
+export function formatoPorcentaje(parte: number, total: number): string {
+  if (!total) return "—";
+  return `${Math.round((parte / total) * 100)}%`;
+}

@@ -476,6 +476,67 @@ describe("usuarios y técnicos", () => {
   });
 });
 
+describe("finanzas", () => {
+  const rango = async () => {
+    const { rows } = await db.query(
+      "select (date_trunc('month', now() at time zone 'America/Bogota') - interval '1 month')::date desde, (now() at time zone 'America/Bogota')::date hasta",
+    );
+    return [rows[0].desde, rows[0].hasta];
+  };
+
+  test("el resumen cuadra con las órdenes y los gastos", async () => {
+    const [desde, hasta] = await rango();
+    await as(ids.admin, async (c) => {
+      const r = (await c.query("select * from resumen_financiero($1, $2)", [desde, hasta])).rows[0];
+      const esperado = (
+        await c.query(
+          `select coalesce(sum(total_cobrado),0)::bigint i, coalesce(sum(costo_repuestos),0)::bigint r, coalesce(sum(comision_tecnico),0)::bigint co
+           from ordenes where etapa='cobrado' and (fecha_cobro at time zone 'America/Bogota')::date between $1 and $2`,
+          [desde, hasta],
+        )
+      ).rows[0];
+      const gastos = (
+        await c.query(
+          "select coalesce(sum(valor) filter (where categoria='pauta'),0)::bigint p, coalesce(sum(valor) filter (where categoria<>'pauta'),0)::bigint o from gastos where fecha between $1 and $2",
+          [desde, hasta],
+        )
+      ).rows[0];
+      // Seed: cobradas 180.000 (con reparación) + 30.000 (solo revisión)
+      assert.equal(Number(r.ingresos), 210000);
+      assert.equal(r.ingresos, esperado.i);
+      assert.equal(r.costo_repuestos, esperado.r);
+      assert.equal(r.comisiones, esperado.co);
+      assert.equal(Number(r.comisiones), 30000 + 25000);
+      assert.equal(r.pauta, gastos.p);
+      assert.equal(r.otros_gastos, gastos.o);
+      assert.equal(
+        Number(r.utilidad_neta),
+        Number(r.ingresos) - Number(r.costo_repuestos) - Number(r.comisiones) - Number(r.pauta) - Number(r.otros_gastos),
+      );
+    });
+  });
+
+  test("por campaña: leads, cobradas, ingresos y pauta", async () => {
+    const [desde, hasta] = await rango();
+    await as(ids.admin, async (c) => {
+      const filas = (await c.query("select * from finanzas_por_campana($1, $2)", [desde, hasta])).rows;
+      const lav = filas.find((f) => f.nombre === "Lavadoras a domicilio");
+      assert.ok(lav);
+      assert.equal(Number(lav.pauta), 350000);
+      const totalLeads = filas.reduce((s, f) => s + f.leads, 0);
+      assert.equal(totalLeads, await count(c, "select count(*) n from ordenes"));
+      const totalIngresos = filas.reduce((s, f) => s + Number(f.ingresos), 0);
+      assert.equal(totalIngresos, 210000);
+    });
+  });
+
+  test("un técnico no puede ver las finanzas", async () => {
+    const [desde, hasta] = await rango();
+    await assert.rejects(as(ids.tec1, (c) => c.query("select * from resumen_financiero($1, $2)", [desde, hasta])), /administrador/);
+    await assert.rejects(as(ids.tec1, (c) => c.query("select * from finanzas_por_campana($1, $2)", [desde, hasta])), /administrador/);
+  });
+});
+
 describe("admin", () => {
   test("ve todo", async () => {
     const total = await count(db, "select count(*) n from ordenes");

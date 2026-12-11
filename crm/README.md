@@ -17,7 +17,7 @@ App web (instalable en el celular) para registrar leads y clientes, gestionar
 | 1 | Setup, base de datos, RLS, login y roles, PWA, diseño móvil | ✅ |
 | 2 | Clientes, leads, campañas, órdenes y kanban | ✅ |
 | 3 | Calendario, técnicos, repuestos, fotos, comprobante PDF | ✅ |
-| 4 | Panel financiero, ROAS y liquidación de comisiones | Pendiente |
+| 4 | Panel financiero, ROAS y liquidación de comisiones | ✅ |
 | 5 | Gasto de Meta Ads automático (Marketing API) | Pendiente |
 
 ## Estructura
