@@ -2,6 +2,7 @@
 
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { correoParaEntrar } from "@/lib/usuarios";
 
 export interface EstadoLogin {
   error?: string;
@@ -12,7 +13,7 @@ export async function iniciarSesion(_prev: EstadoLogin, formData: FormData): Pro
   const email = String(formData.get("email") ?? "").trim().toLowerCase();
   const password = String(formData.get("password") ?? "");
   if (!email || !password) {
-    return { error: "Escribe tu correo y tu contraseña.", email };
+    return { error: "Escribe tu usuario y tu contraseña.", email };
   }
 
   let supabase;
@@ -22,7 +23,7 @@ export async function iniciarSesion(_prev: EstadoLogin, formData: FormData): Pro
     console.error("[login] Configuración de Supabase:", e);
     return { error: `Falta configurar la app. ${e instanceof Error ? e.message : ""} Revisa /estado.`, email };
   }
-  const { error } = await supabase.auth.signInWithPassword({ email, password });
+  const { error } = await supabase.auth.signInWithPassword({ email: correoParaEntrar(email), password });
   if (error) {
     // Queda en los registros de Vercel (Logs) para poder revisar la causa.
     console.error("[login] Error de Supabase:", { status: error.status, code: error.code, message: error.message });
@@ -32,7 +33,7 @@ export async function iniciarSesion(_prev: EstadoLogin, formData: FormData): Pro
 }
 
 function mensajeDeError(error: { status?: number; code?: string; message?: string; name?: string }): string {
-  if (error.code === "invalid_credentials") return "Correo o contraseña incorrectos.";
+  if (error.code === "invalid_credentials") return "Usuario o contraseña incorrectos.";
   if (error.code === "email_not_confirmed") {
     return "Este correo aún no está confirmado. En Supabase > Authentication > Users, confírmalo o créalo con Auto Confirm.";
   }

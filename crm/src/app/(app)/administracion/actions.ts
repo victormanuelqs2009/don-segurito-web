@@ -3,6 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { requireAdmin } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
+import { createServerOnlyClient } from "@/lib/supabase/servidor";
+import { DOMINIO_INTERNO, limpiarUsuario } from "@/lib/usuarios";
 import { mensajeDeErrorDb } from "@/lib/errores";
 import type { Plataforma } from "@/lib/tipos";
 
@@ -83,4 +85,72 @@ export async function guardarUsuario(id: string, _prev: EstadoAdmin, formData: F
   if (error) return { error: mensajeDeErrorDb(error) };
   revalidatePath("/administracion");
   return { ok: "Usuario actualizado." };
+}
+
+const MIN_CONTRASENA = 8;
+
+/** Crea una persona nueva que entra con usuario y contraseña (sin correo). */
+export async function crearPersona(_prev: EstadoAdmin, formData: FormData): Promise<EstadoAdmin> {
+  await requireAdmin();
+  const nombre = String(formData.get("nombre") ?? "").trim();
+  const usuario = limpiarUsuario(String(formData.get("usuario") ?? ""));
+  const contrasena = String(formData.get("contrasena") ?? "");
+  const rol = String(formData.get("rol") ?? "tecnico") === "admin" ? "admin" : "tecnico";
+  if (!nombre) return { error: "Escribe el nombre." };
+  if (usuario.length < 3) return { error: "El usuario debe tener al menos 3 letras (sin espacios ni tildes)." };
+  if (contrasena.length < MIN_CONTRASENA) return { error: `La contraseña debe tener al menos ${MIN_CONTRASENA} caracteres.` };
+
+  const tipo = String(formData.get("tipo_comision") ?? "porcentaje_mano_obra");
+  const valor = Number(String(formData.get("valor_comision") ?? "0").replace(/[^0-9]/g, "")) || 0;
+  if (rol === "tecnico" && tipo === "porcentaje_mano_obra" && valor > 100) return { error: "El porcentaje no puede ser mayor a 100." };
+
+  const servidor = createServerOnlyClient();
+  if (!servidor) return { error: "Falta la variable SUPABASE_SECRET_KEY en Vercel para poder crear usuarios." };
+
+  const { data, error } = await servidor.auth.admin.createUser({
+    email: `${usuario}@${DOMINIO_INTERNO}`,
+    password: contrasena,
+    email_confirm: true,
+    user_metadata: { nombre },
+  });
+  if (error || !data.user) {
+    if (error?.code === "email_exists" || /already/i.test(error?.message ?? "")) return { error: `El usuario "${usuario}" ya existe. Elige otro.` };
+    if (error?.code === "weak_password") return { error: "Esa contraseña es muy débil. Usa una más larga." };
+    console.error("[usuarios] No se pudo crear:", { code: error?.code, message: error?.message });
+    return { error: "No se pudo crear el usuario. Intenta de nuevo." };
+  }
+
+  const supabase = await createClient();
+  const { error: errPerfil } = await supabase.from("profiles").update({ nombre, rol, activo: true }).eq("id", data.user.id);
+  if (errPerfil) return { error: mensajeDeErrorDb(errPerfil) };
+
+  if (rol === "tecnico") {
+    const { error: errTec } = await supabase.from("tecnicos").insert({
+      nombre,
+      telefono: String(formData.get("telefono") ?? "").replace(/\D/g, "") || null,
+      color: String(formData.get("color") ?? "#16a34a"),
+      tipo_comision: tipo,
+      valor_comision: valor,
+      profile_id: data.user.id,
+      activo: true,
+    });
+    if (errTec) return { error: `El usuario se creó, pero no el técnico: ${mensajeDeErrorDb(errTec)}` };
+  }
+  revalidatePath("/administracion");
+  return { ok: `Listo: ${nombre} entra con el usuario "${usuario}" y la contraseña que escribiste.` };
+}
+
+/** El admin le pone una contraseña nueva a otra persona (si la olvidó). */
+export async function cambiarContrasenaDe(id: string, _prev: EstadoAdmin, formData: FormData): Promise<EstadoAdmin> {
+  await requireAdmin();
+  const contrasena = String(formData.get("contrasena") ?? "");
+  if (contrasena.length < MIN_CONTRASENA) return { error: `La contraseña debe tener al menos ${MIN_CONTRASENA} caracteres.` };
+  const servidor = createServerOnlyClient();
+  if (!servidor) return { error: "Falta la variable SUPABASE_SECRET_KEY en Vercel." };
+  const { error } = await servidor.auth.admin.updateUserById(id, { password: contrasena });
+  if (error) {
+    console.error("[usuarios] No se pudo cambiar la contraseña:", { code: error.code, message: error.message });
+    return { error: error.code === "weak_password" ? "Esa contraseña es muy débil. Usa una más larga." : "No se pudo cambiar la contraseña." };
+  }
+  return { ok: "Contraseña cambiada. Ya puede entrar con la nueva." };
 }

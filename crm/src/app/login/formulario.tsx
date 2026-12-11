@@ -10,13 +10,15 @@ export function FormularioLogin() {
   return (
     <form action={accion} className="space-y-4">
       <div>
-        <Etiqueta htmlFor="email">Correo</Etiqueta>
+        <Etiqueta htmlFor="email">Usuario o correo</Etiqueta>
         <input
           id="email"
           name="email"
-          type="email"
-          autoComplete="email"
-          inputMode="email"
+          type="text"
+          autoComplete="username"
+          autoCapitalize="none"
+          autoCorrect="off"
+          spellCheck={false}
           required
           defaultValue={estado.email}
           className={claseInput}

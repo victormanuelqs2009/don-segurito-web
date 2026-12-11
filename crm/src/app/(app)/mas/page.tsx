@@ -4,6 +4,8 @@ import { requireUsuario } from "@/lib/auth";
 import { Icono } from "@/components/icono";
 import { MENU_ADMIN } from "@/lib/menu";
 import { Avatar } from "@/components/ui";
+import { nombreDeAcceso } from "@/lib/usuarios";
+import { CambiarContrasena } from "./cambiar-contrasena";
 
 export const metadata: Metadata = { title: "Más" };
 
@@ -19,7 +21,7 @@ export default async function MasPage() {
         <Avatar nombre={usuario.nombre} className="h-14 w-14 text-lg" />
         <div className="min-w-0">
           <p className="truncate text-lg font-bold text-gray-900">{usuario.nombre}</p>
-          <p className="truncate text-sm text-gray-500">{usuario.email}</p>
+          <p className="truncate text-sm text-gray-500">Usuario: {nombreDeAcceso(usuario.email)}</p>
           <p className="mt-1 inline-block rounded-full bg-marca-claro px-2.5 py-0.5 text-xs font-bold text-marca">
             {esAdmin ? "Administrador" : "Técnico"}
           </p>
@@ -64,6 +66,8 @@ export default async function MasPage() {
           </p>
         </div>
       </details>
+
+      <CambiarContrasena />
 
       <form action="/auth/salir" method="post">
         <button className="tarjeta flex min-h-14 w-full items-center justify-center gap-2 px-4 font-bold text-rose-700 hover:bg-rose-50">

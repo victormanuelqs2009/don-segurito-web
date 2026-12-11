@@ -37,6 +37,16 @@ Vas a hacer 4 cosas: **(A)** crear la base de datos en Supabase,
 
 ## B. Crear los usuarios (2 admin + 2 técnicos)
 
+> **Forma fácil (recomendada):** entra a la app con tu usuario de administrador y ve a
+> **Más → Administración → Usuarios → + Nueva persona**. Escribe nombre, rol, un
+> **usuario** (por ejemplo `raimon`) y una contraseña. No necesita correo: la persona
+> entra escribiendo ese usuario en la pantalla de inicio. Si es técnico, queda creado
+> con su comisión. Cada uno puede cambiar su contraseña en **Más → Cambiar mi
+> contraseña**, y el admin puede ponerle una nueva si la olvida.
+> (Necesita la variable `SUPABASE_SECRET_KEY` en Vercel, la misma de la sección F.)
+>
+> La forma manual de abajo, con correos, sigue sirviendo.
+
 1. Ve a **Authentication → Users → Add user → Create new user**.
 2. Escribe el correo y una contraseña, y marca **Auto Confirm User**. Clic en **Create user**.
 3. Repite para cada persona: tú, tu papá y los 2 técnicos (cada uno con su correo).

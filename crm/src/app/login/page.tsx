@@ -32,7 +32,7 @@ export default function LoginPage() {
             className="mx-auto mb-8 h-auto w-52 lg:hidden"
           />
           <h1 className="mb-1 text-2xl font-extrabold text-gray-900">Bienvenido</h1>
-          <p className="mb-7 text-sm text-gray-500">Entra con el correo que te dio el administrador.</p>
+          <p className="mb-7 text-sm text-gray-500">Entra con el usuario y la contraseña que te dio el administrador.</p>
           <FormularioLogin />
           <p className="mt-8 text-center text-xs text-gray-500">
             ¿Problemas para entrar?{" "}
