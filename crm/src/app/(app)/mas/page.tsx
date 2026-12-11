@@ -3,6 +3,8 @@ import Link from "next/link";
 import { requireUsuario } from "@/lib/auth";
 import { Icono } from "@/components/icono";
 import { MENU_ADMIN } from "@/lib/menu";
+import { nombreDeAcceso } from "@/lib/usuarios";
+import { CambiarContrasena } from "./cambiar-contrasena";
 
 export const metadata: Metadata = { title: "Más" };
 
@@ -13,7 +15,7 @@ export default async function MasPage() {
     <div className="space-y-6">
       <div className="rounded-2xl bg-white p-4 shadow-sm">
         <p className="font-semibold text-gray-900">{usuario.nombre}</p>
-        <p className="text-sm text-gray-500">{usuario.email}</p>
+        <p className="text-sm text-gray-500">Usuario: {nombreDeAcceso(usuario.email)}</p>
         <p className="mt-1 inline-block rounded-full bg-marca-claro px-2 py-0.5 text-xs font-medium text-marca">
           {usuario.rol === "admin" ? "Administrador" : "Técnico"}
         </p>
@@ -45,6 +47,8 @@ export default async function MasPage() {
           </p>
         </div>
       </details>
+
+      <CambiarContrasena />
 
       <form action="/auth/salir" method="post">
         <button className="w-full rounded-2xl bg-white px-4 py-4 font-semibold text-rose-600 shadow-sm active:bg-rose-50">

@@ -5,7 +5,8 @@ import { PLATAFORMAS } from "@/lib/formato";
 import type { Campana } from "@/lib/tipos";
 import { Tarjeta } from "@/components/ui";
 import { FormCampana } from "./formulario-campana";
-import { FormTecnico, FormUsuario, type TecnicoAdmin, type UsuarioAdmin } from "./formularios-equipo";
+import { nombreDeAcceso } from "@/lib/usuarios";
+import { FormContrasenaDe, FormNuevaPersona, FormTecnico, FormUsuario, type TecnicoAdmin, type UsuarioAdmin } from "./formularios-equipo";
 
 export const metadata: Metadata = { title: "Administración" };
 
@@ -86,7 +87,7 @@ export default async function AdministracionPage() {
                         ? `${t.valor_comision}% de la mano de obra`
                         : `$ ${t.valor_comision.toLocaleString("es-CO")} por orden`}
                       {" · "}
-                      {t.profile_id ? (usuarios ?? []).find((u) => u.id === t.profile_id)?.email ?? "con usuario" : "sin usuario"}
+                      {t.profile_id ? `usuario: ${nombreDeAcceso((usuarios ?? []).find((u) => u.id === t.profile_id)?.email)}` : "sin usuario"}
                     </p>
                   </div>
                   <span className="shrink-0 text-sm text-marca">Editar</span>
@@ -107,23 +108,28 @@ export default async function AdministracionPage() {
       </Tarjeta>
 
       <Tarjeta titulo="Usuarios">
-        <p className="mb-3 text-xs text-gray-500">
-          Los usuarios se crean en Supabase (Authentication → Users → Add user, con Auto Confirm). Aparecen aquí
-          automáticamente; luego enlázalos a un técnico o hazlos administradores.
-        </p>
+        <details className="mb-4 rounded-xl border border-dashed border-gray-300 p-3">
+          <summary className="cursor-pointer font-semibold text-marca">+ Nueva persona (técnico o administrador)</summary>
+          <div className="mt-3">
+            <FormNuevaPersona />
+          </div>
+        </details>
         <ul className="divide-y divide-gray-100">
           {(usuarios ?? []).map((u) => (
             <li key={u.id} className="py-3">
               <p className="mb-2 text-sm font-medium text-gray-900">
-                {u.email ?? "(sin correo)"} {u.id === yo.id && <span className="text-xs text-gray-500">(tú)</span>}
+                Usuario: {nombreDeAcceso(u.email)} {u.id === yo.id && <span className="text-xs text-gray-500">(tú)</span>}
               </p>
               <FormUsuario usuario={u} esYo={u.id === yo.id} />
+              {u.id !== yo.id && (
+                <details className="mt-1">
+                  <summary className="cursor-pointer text-xs text-marca">Cambiar contraseña</summary>
+                  <FormContrasenaDe id={u.id} />
+                </details>
+              )}
             </li>
           ))}
         </ul>
-      </Tarjeta>
-      <Tarjeta titulo="Gastos">
-        <p className="text-sm text-gray-500">Registro de gastos y pauta llega en la Fase 4, junto al panel financiero.</p>
       </Tarjeta>
     </div>
   );

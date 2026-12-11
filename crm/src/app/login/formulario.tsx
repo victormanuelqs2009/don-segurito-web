@@ -10,14 +10,16 @@ export function FormularioLogin() {
     <form action={accion} className="space-y-4">
       <div>
         <label htmlFor="email" className="mb-1 block text-sm font-medium text-gray-700">
-          Correo
+          Usuario o correo
         </label>
         <input
           id="email"
           name="email"
-          type="email"
-          autoComplete="email"
-          inputMode="email"
+          type="text"
+          autoComplete="username"
+          autoCapitalize="none"
+          autoCorrect="off"
+          spellCheck={false}
           required
           defaultValue={estado.email}
           className="w-full rounded-xl border border-gray-300 bg-white px-4 py-3 text-base outline-none focus:border-marca focus:ring-2 focus:ring-marca/30"

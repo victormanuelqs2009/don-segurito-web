@@ -4,7 +4,7 @@ import { limpiarLlave, limpiarUrlSupabase } from "./env";
 
 /**
  * Cliente con la llave SECRETA, solo para tareas automáticas del servidor
- * (el cron diario de Meta Ads). Nunca se usa en páginas ni llega al navegador.
+ * (el cron diario de Meta Ads y crear usuarios o cambiar contraseñas desde Administración, siempre después de comprobar que quien pide es admin). Nunca se usa en páginas ni llega al navegador.
  */
 export function createServerOnlyClient() {
   const url = limpiarUrlSupabase(process.env.NEXT_PUBLIC_SUPABASE_URL);

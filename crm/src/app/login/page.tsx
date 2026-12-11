@@ -17,7 +17,7 @@ export default function LoginPage() {
           className="mx-auto mb-6 h-auto w-56"
         />
         <h1 className="mb-1 text-center text-xl font-bold text-gray-900">Bienvenido</h1>
-        <p className="mb-6 text-center text-sm text-gray-500">Entra con el correo que te dio el administrador.</p>
+        <p className="mb-6 text-center text-sm text-gray-500">Entra con el usuario y la contraseña que te dio el administrador.</p>
         <FormularioLogin />
         <p className="mt-6 text-center text-xs text-gray-400">
           ¿Problemas para entrar? <a href="/estado" className="underline">Revisar configuración</a>
