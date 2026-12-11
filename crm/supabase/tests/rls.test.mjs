@@ -451,6 +451,31 @@ describe("registro rápido de lead", () => {
   });
 });
 
+describe("usuarios y técnicos", () => {
+  test("el perfil guarda el correo del usuario", async () => {
+    const { rows } = await db.query("select email from profiles where id = $1", [ids.tec1]);
+    assert.equal(rows[0].email, EMAILS.tec1);
+  });
+
+  test("el admin no puede quitarse el rol de admin ni desactivarse", async () => {
+    await assert.rejects(
+      as(ids.admin, (c) => c.query("update profiles set rol = 'tecnico' where id = $1", [ids.admin])),
+      /propio rol/,
+    );
+    await assert.rejects(
+      as(ids.admin, (c) => c.query("update profiles set activo = false where id = $1", [ids.admin])),
+      /propio rol/,
+    );
+  });
+
+  test("el admin puede enlazar un usuario nuevo a un técnico", async () => {
+    await as(ids.admin, async (c) => {
+      const t = await c.query("insert into tecnicos (nombre, tipo_comision, valor_comision, profile_id) values ('Nuevo', 'valor_fijo', 20000, $1) returning id", [ids.nuevo]);
+      assert.equal(t.rowCount, 1);
+    });
+  });
+});
+
 describe("admin", () => {
   test("ve todo", async () => {
     const total = await count(db, "select count(*) n from ordenes");
