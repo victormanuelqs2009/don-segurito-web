@@ -1,8 +1,10 @@
 import Link from "next/link";
 import { requireUsuario } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
-import { EQUIPOS, etapaInfo, fechaLargaHoy, formatoCOP, formatoHora, rangoDeHoyBogota } from "@/lib/formato";
+import { EQUIPOS, fechaLargaHoy, formatoCOP, formatoHora, rangoDeHoyBogota } from "@/lib/formato";
 import type { Etapa, TipoEquipo } from "@/lib/tipos";
+import { Icono } from "@/components/icono";
+import { BotonNuevoLead, IconoEquipo, InsigniaEtapa, MensajeError, PuntoTecnico, Vacio } from "@/components/ui";
 
 type FilaOrden = {
   id: string;
@@ -25,11 +27,10 @@ export default async function InicioPage() {
 
   if (!esAdmin && !usuario.tecnicoId) {
     return (
-      <div className="rounded-2xl bg-white p-6 text-center shadow-sm">
-        <h1 className="mb-2 text-lg font-bold">Tu usuario aún no está activo</h1>
-        <p className="text-gray-600">
-          Pide a un administrador que te enlace como técnico. Mientras tanto no verás órdenes ni clientes.
-        </p>
+      <div className="mx-auto max-w-md">
+        <Vacio texto="Pide a un administrador que te enlace como técnico. Mientras tanto no verás órdenes ni clientes." icono="usuario">
+          <h1 className="order-first mb-2 text-lg font-bold text-gray-900">Tu usuario aún no está activo</h1>
+        </Vacio>
       </div>
     );
   }
@@ -53,37 +54,40 @@ export default async function InicioPage() {
 
   const totalPorCobrar = (porCobrar.data ?? []).reduce((s, o) => s + o.total_cobrado, 0);
 
+  const nCitas = citas.data?.length ?? 0;
+  const nPorCobrar = porCobrar.data?.length ?? 0;
+
   return (
     <div className="mx-auto max-w-3xl space-y-6">
-      <div>
-        <p className="text-sm text-gray-500">{primeraMayuscula(fechaLargaHoy())}</p>
-        <h1 className="text-2xl font-bold text-gray-900">Hola, {usuario.nombre.split(" ")[0]}</h1>
-      </div>
+      {/* Saludo con el resumen del día */}
+      <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-marca to-tinta-suave p-5 text-white shadow-md">
+        <div aria-hidden className="absolute -top-16 -right-12 h-48 w-48 rounded-full bg-white/10" />
+        <div aria-hidden className="absolute -bottom-20 right-16 h-40 w-40 rounded-full bg-acento/20" />
+        <div className="relative">
+          <p className="text-sm font-medium text-white/75">{primeraMayuscula(fechaLargaHoy())}</p>
+          <h1 className="text-2xl font-extrabold md:text-3xl">Hola, {usuario.nombre.split(" ")[0]} 👋</h1>
+          <div className="mt-4 grid grid-cols-3 gap-2.5">
+            <Resumen titulo="Citas hoy" valor={nCitas} icono="calendario" />
+            <Resumen titulo="Por cobrar" valor={nPorCobrar} icono="dinero" />
+            <Resumen titulo="Abiertas" valor={abiertas.count ?? 0} icono="ordenes" href="/ordenes" />
+          </div>
+        </div>
+      </section>
 
-      {esAdmin && (
-        <Link
-          href="/leads/nuevo"
-          className="flex items-center justify-center gap-2 rounded-2xl bg-acento px-4 py-4 text-lg font-bold text-white shadow-md active:opacity-90"
-        >
-          <span className="text-2xl leading-none">+</span> Nuevo lead
-        </Link>
-      )}
+      {esAdmin && <BotonNuevoLead />}
 
-      <div className="grid grid-cols-3 gap-3">
-        <Resumen titulo="Citas hoy" valor={String(citas.data?.length ?? 0)} />
-        <Resumen titulo="Por cobrar" valor={String(porCobrar.data?.length ?? 0)} />
-        <Resumen titulo="Abiertas" valor={String(abiertas.count ?? 0)} />
-      </div>
-
-      <Seccion titulo="Citas de hoy" vacio="No hay revisiones agendadas para hoy.">
+      <Seccion titulo="Citas de hoy" conteo={nCitas} vacio="No hay revisiones agendadas para hoy." icono="calendario">
         {(citas.data ?? []).map((o) => (
           <TarjetaOrden key={o.id} orden={o} extra={formatoHora(o.fecha_revision)} mostrarTecnico={esAdmin} />
         ))}
       </Seccion>
 
       <Seccion
-        titulo={`Pendientes de cobro${totalPorCobrar ? ` · ${formatoCOP(totalPorCobrar)}` : ""}`}
+        titulo="Pendientes de cobro"
+        conteo={nPorCobrar}
+        derecha={totalPorCobrar ? formatoCOP(totalPorCobrar) : undefined}
         vacio="No hay órdenes terminadas pendientes de cobro."
+        icono="dinero"
       >
         {(porCobrar.data ?? []).map((o) => (
           <TarjetaOrden key={o.id} orden={o} extra={formatoCOP(o.total_cobrado)} mostrarTecnico={esAdmin} />
@@ -91,9 +95,7 @@ export default async function InicioPage() {
       </Seccion>
 
       {(citas.error || porCobrar.error) && (
-        <p className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">
-          No se pudieron cargar los datos. Revisa la conexión con Supabase.
-        </p>
+        <MensajeError error="No se pudieron cargar los datos. Revisa la conexión con Supabase." />
       )}
     </div>
   );
@@ -103,56 +105,78 @@ function primeraMayuscula(t: string) {
   return t.charAt(0).toUpperCase() + t.slice(1);
 }
 
-function Resumen({ titulo, valor }: { titulo: string; valor: string }) {
-  return (
-    <div className="rounded-2xl bg-white p-3 text-center shadow-sm">
-      <p className="text-2xl font-bold text-marca">{valor}</p>
-      <p className="text-xs text-gray-500">{titulo}</p>
-    </div>
+function Resumen({ titulo, valor, icono, href }: { titulo: string; valor: number; icono: string; href?: string }) {
+  const contenido = (
+    <>
+      <Icono nombre={icono} className="mb-1.5 h-5 w-5 text-white/70" />
+      <p className="text-2xl leading-none font-extrabold tabular-nums">{valor}</p>
+      <p className="mt-1 text-xs font-medium text-white/75">{titulo}</p>
+    </>
+  );
+  const clase = "block rounded-2xl bg-white/12 p-3 ring-1 ring-white/15 backdrop-blur-sm";
+  return href ? (
+    <Link href={href} className={`${clase} hover:bg-white/18`}>
+      {contenido}
+    </Link>
+  ) : (
+    <div className={clase}>{contenido}</div>
   );
 }
 
-function Seccion({ titulo, vacio, children }: { titulo: string; vacio: string; children: React.ReactNode[] }) {
+function Seccion({
+  titulo,
+  conteo,
+  derecha,
+  vacio,
+  icono,
+  children,
+}: {
+  titulo: string;
+  conteo: number;
+  derecha?: string;
+  vacio: string;
+  icono: string;
+  children: React.ReactNode[];
+}) {
   return (
     <section>
-      <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-gray-500">{titulo}</h2>
-      {children.length ? (
-        <ul className="space-y-2">{children}</ul>
-      ) : (
-        <p className="rounded-2xl bg-white p-4 text-sm text-gray-500 shadow-sm">{vacio}</p>
-      )}
+      <div className="mb-2.5 flex items-center justify-between gap-2">
+        <h2 className="flex items-center gap-2 text-base font-bold text-gray-900">
+          {titulo}
+          <span className="rounded-full bg-gray-200/80 px-2 py-0.5 text-xs font-bold text-gray-600 tabular-nums">{conteo}</span>
+        </h2>
+        {derecha && <span className="text-sm font-bold text-gray-900 tabular-nums">{derecha}</span>}
+      </div>
+      {children.length ? <ul className="space-y-2.5">{children}</ul> : <Vacio texto={vacio} icono={icono} />}
     </section>
   );
 }
 
 function TarjetaOrden({ orden, extra, mostrarTecnico }: { orden: FilaOrden; extra: string; mostrarTecnico: boolean }) {
-  const etapa = etapaInfo(orden.etapa);
   return (
     <li>
-      <Link href={`/ordenes/${orden.id}`} className="block rounded-2xl bg-white p-4 shadow-sm active:bg-gray-50">
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <p className="truncate font-semibold text-gray-900">{orden.clientes?.nombre ?? "Cliente"}</p>
+      <Link href={`/ordenes/${orden.id}`} className="tarjeta pulsable flex items-center gap-3 p-3.5 hover:shadow-md">
+        <IconoEquipo tipo={orden.tipo_equipo} />
+        <div className="min-w-0 flex-1">
+          <div className="flex items-baseline justify-between gap-2">
+            <p className="truncate font-bold text-gray-900">{orden.clientes?.nombre ?? "Cliente"}</p>
+            <p className="shrink-0 font-bold text-gray-900 tabular-nums">{extra}</p>
+          </div>
           <p className="truncate text-sm text-gray-600">
             {EQUIPOS[orden.tipo_equipo]} · {orden.equipo_o_problema}
           </p>
-          <p className="mt-1 text-xs text-gray-500">
-            #{orden.numero}
-            {orden.clientes?.barrio ? ` · ${orden.clientes.barrio}` : ""}
-            {mostrarTecnico && orden.tecnicos ? (
-              <>
-                {" · "}
-                <span className="inline-block h-2 w-2 rounded-full align-middle" style={{ background: orden.tecnicos.color }} />{" "}
+          <div className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-gray-500">
+            <InsigniaEtapa etapa={orden.etapa} />
+            <span className="font-medium">#{orden.numero}</span>
+            {orden.clientes?.barrio && <span>{orden.clientes.barrio}</span>}
+            {mostrarTecnico && orden.tecnicos && (
+              <span className="flex items-center gap-1">
+                <PuntoTecnico color={orden.tecnicos.color} />
                 {orden.tecnicos.nombre}
-              </>
-            ) : null}
-          </p>
+              </span>
+            )}
+          </div>
         </div>
-        <div className="shrink-0 text-right">
-          <p className="font-semibold text-gray-900">{extra}</p>
-          <span className={`mt-1 inline-block rounded-full px-2 py-0.5 text-[11px] font-medium ${etapa.color}`}>{etapa.nombre}</span>
-        </div>
-      </div>
       </Link>
     </li>
   );

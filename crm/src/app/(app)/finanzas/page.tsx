@@ -104,13 +104,13 @@ export default async function FinanzasPage({ searchParams }: PageProps<"/finanza
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-2">
-        <h1 className="text-xl font-bold">Finanzas</h1>
+        <h1 className="text-2xl font-extrabold text-gray-900">Finanzas</h1>
         <Link href="/comisiones" className="text-sm font-semibold text-marca">
           Liquidar comisiones →
         </Link>
       </div>
 
-      <nav className="flex items-center justify-between rounded-2xl bg-white p-2 shadow-sm" aria-label="Cambiar mes">
+      <nav className="flex items-center justify-between tarjeta p-2 " aria-label="Cambiar mes">
         <Link href={`/finanzas?mes=${sumarMeses(mes, -1)}`} className="rounded-xl px-4 py-2 text-lg font-bold text-gray-600 active:bg-gray-100" aria-label="Mes anterior">
           ‹
         </Link>
@@ -186,7 +186,7 @@ export default async function FinanzasPage({ searchParams }: PageProps<"/finanza
 function Indicador({ titulo, valor, detalle, tono }: { titulo: string; valor: string; detalle: string; tono?: "bueno" | "malo" }) {
   const color = tono === "malo" ? "text-red-600" : tono === "bueno" ? "text-emerald-700" : "text-gray-900";
   return (
-    <div className="rounded-2xl bg-white p-4 shadow-sm">
+    <div className="tarjeta p-4">
       <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">{titulo}</p>
       <p className={`mt-1 text-xl font-bold ${color}`}>{valor}</p>
       <p className="mt-0.5 text-xs text-gray-500">{detalle}</p>

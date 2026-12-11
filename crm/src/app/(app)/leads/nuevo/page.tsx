@@ -18,7 +18,7 @@ export default async function NuevoLeadPage() {
 
   return (
     <div className="mx-auto max-w-lg">
-      <h1 className="mb-1 text-2xl font-bold text-gray-900">Nuevo lead</h1>
+      <h1 className="mb-1 text-2xl font-extrabold text-gray-900">Nuevo lead</h1>
       <p className="mb-4 text-sm text-gray-500">Si el teléfono ya existe, se usa el mismo cliente y se le crea una orden nueva.</p>
       <FormularioLead campanas={campanas ?? []} />
     </div>

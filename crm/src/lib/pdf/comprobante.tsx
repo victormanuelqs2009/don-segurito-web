@@ -27,7 +27,7 @@ export type DatosComprobante = {
   generado: Date;
 };
 
-const AZUL = "#1d5fa8";
+const AZUL = "#1f6fd1";
 const s = StyleSheet.create({
   page: { padding: 36, fontSize: 10, fontFamily: "Helvetica", color: "#1f2937" },
   header: { flexDirection: "row", alignItems: "center", marginBottom: 18 },

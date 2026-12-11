@@ -374,7 +374,7 @@ export function Resultados({
     `whitespace-nowrap rounded-lg px-3 py-1.5 text-sm font-semibold ${activa ? "bg-marca text-white shadow-sm" : "text-gray-600 active:bg-gray-100"}`;
 
   return (
-    <section className="rounded-2xl bg-white p-4 shadow-sm">
+    <section className="tarjeta p-4">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div className="flex gap-1 rounded-xl bg-gray-100 p-1" role="tablist">
           <button type="button" role="tab" aria-selected={pestana === "rendimiento"} className={claseTab(pestana === "rendimiento")} onClick={() => setPestana("rendimiento")}>

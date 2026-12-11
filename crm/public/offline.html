@@ -2,22 +2,26 @@
 <html lang="es-CO">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" content="#1d5fa8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#0c1f3d" />
     <title>Sin conexión · Don Segurito</title>
     <style>
-      body { font-family: system-ui, sans-serif; background: #f4f6f9; color: #1f2937; margin: 0;
+      * { box-sizing: border-box; }
+      body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; background: #f4f6fa; color: #1f2937; margin: 0;
              min-height: 100vh; display: flex; align-items: center; justify-content: center; text-align: center; }
       main { padding: 2rem; max-width: 22rem; }
-      img { width: 120px; height: 120px; border-radius: 24px; }
-      h1 { font-size: 1.25rem; margin: 1rem 0 .5rem; }
-      button { margin-top: 1.25rem; background: #1d5fa8; color: #fff; border: 0; border-radius: .75rem;
-               padding: .9rem 1.5rem; font-size: 1rem; font-weight: 600; }
+      .logo { width: 112px; height: 112px; border-radius: 28px; background: #fff; padding: 8px;
+              box-shadow: 0 0 0 1px rgb(16 24 40 / .05), 0 12px 32px -8px rgb(16 24 40 / .18); }
+      h1 { font-size: 1.35rem; font-weight: 800; color: #101828; margin: 1.5rem 0 .5rem; letter-spacing: -.015em; }
+      p { color: #5f6b7f; line-height: 1.5; margin: 0; }
+      button { margin-top: 1.5rem; width: 100%; min-height: 3rem; background: #1f6fd1; color: #fff; border: 0;
+               border-radius: .75rem; font-size: 1rem; font-weight: 700; cursor: pointer; }
+      button:active { background: #1657a8; transform: scale(.98); }
     </style>
   </head>
   <body>
     <main>
-      <img src="/icon-192.png" alt="Don Segurito" />
+      <img class="logo" src="/icon-192.png" alt="Don Segurito" />
       <h1>Sin conexión a internet</h1>
       <p>Revisa los datos o el wifi del celular y vuelve a intentar.</p>
       <button onclick="location.reload()">Reintentar</button>

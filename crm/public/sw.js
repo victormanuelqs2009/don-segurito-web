@@ -3,7 +3,7 @@
 // - Las páginas siempre se piden a la red (los datos son privados y cambian);
 //   si no hay internet, muestra offline.html.
 // - Nunca guarda respuestas de Supabase ni datos de clientes.
-const CACHE = "don-segurito-v1";
+const CACHE = "don-segurito-v2";
 const ARCHIVOS = ["/offline.html", "/icon-192.png", "/icon-512.png", "/logo-don-segurito.png"];
 
 self.addEventListener("install", (event) => {

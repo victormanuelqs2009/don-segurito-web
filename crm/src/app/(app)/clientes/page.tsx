@@ -3,6 +3,8 @@ import Link from "next/link";
 import { requireUsuario } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { formatoTelefono } from "@/lib/formato";
+import { Icono } from "@/components/icono";
+import { Avatar, BotonNuevoLead, CampoBuscar, EncabezadoPagina, Vacio, claseBoton } from "@/components/ui";
 
 export const metadata: Metadata = { title: "Clientes" };
 
@@ -35,49 +37,47 @@ export default async function ClientesPage({ searchParams }: PageProps<"/cliente
   }
   const { data: clientes } = await consulta.returns<FilaCliente[]>();
 
+  const esAdmin = usuario.rol === "admin";
+  const lista = clientes ?? [];
+
   return (
     <div className="mx-auto max-w-2xl">
-      <div className="mb-4 flex items-center justify-between">
-        <h1 className="text-2xl font-bold text-gray-900">Clientes</h1>
-        {usuario.rol === "admin" && (
-          <Link href="/leads/nuevo" className="rounded-xl bg-acento px-4 py-2 text-sm font-bold text-white shadow-sm">
-            + Nuevo lead
-          </Link>
-        )}
-      </div>
+      <EncabezadoPagina
+        titulo="Clientes"
+        subtitulo={q ? `${lista.length} resultado${lista.length === 1 ? "" : "s"} para “${q}”` : `${lista.length} más recientes`}
+        accion={esAdmin ? <BotonNuevoLead compacto /> : undefined}
+      />
       <form className="mb-4 flex gap-2" role="search">
-        <input
-          name="q"
-          defaultValue={q}
-          placeholder="Nombre, teléfono o barrio"
-          className="min-w-0 flex-1 rounded-xl border border-gray-300 bg-white px-3 py-2.5 text-base"
-        />
-        <button className="rounded-xl bg-marca px-4 py-2.5 font-semibold text-white">Buscar</button>
+        <CampoBuscar defaultValue={q} placeholder="Nombre, teléfono o barrio" className="flex-1" />
+        <button className={claseBoton}>Buscar</button>
       </form>
-      {clientes?.length ? (
-        <ul className="divide-y divide-gray-100 overflow-hidden rounded-2xl bg-white shadow-sm">
-          {clientes.map((c) => (
-            <li key={c.id}>
-              <Link href={`/clientes/${c.id}`} className="flex items-center gap-3 px-4 py-3 active:bg-gray-50">
-                <div className="min-w-0 flex-1">
-                  <p className="truncate font-semibold text-gray-900">{c.nombre}</p>
-                  <p className="truncate text-sm text-gray-500">
-                    {formatoTelefono(c.telefono_whatsapp)}
-                    {c.barrio ? ` · ${c.barrio}` : ""}
-                    {usuario.rol === "admin" && c.campanas ? ` · ${c.campanas.nombre}` : ""}
-                  </p>
-                </div>
-                <span className="shrink-0 text-xs text-gray-400">
-                  {c.ordenes?.[0]?.count ?? 0} orden{(c.ordenes?.[0]?.count ?? 0) === 1 ? "" : "es"}
-                </span>
-              </Link>
-            </li>
-          ))}
+      {lista.length ? (
+        <ul className="tarjeta divide-y divide-gray-100 overflow-hidden">
+          {lista.map((c) => {
+            const n = c.ordenes?.[0]?.count ?? 0;
+            return (
+              <li key={c.id}>
+                <Link href={`/clientes/${c.id}`} className="flex min-h-16 items-center gap-3 px-4 py-3 hover:bg-gray-50 active:bg-gray-100">
+                  <Avatar nombre={c.nombre} />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate font-bold text-gray-900">{c.nombre}</p>
+                    <p className="truncate text-sm text-gray-500">
+                      {formatoTelefono(c.telefono_whatsapp)}
+                      {c.barrio ? ` · ${c.barrio}` : ""}
+                      {esAdmin && c.campanas ? ` · ${c.campanas.nombre}` : ""}
+                    </p>
+                  </div>
+                  <span className="shrink-0 rounded-full bg-gray-100 px-2.5 py-0.5 text-xs font-semibold text-gray-600 tabular-nums">
+                    {n} orden{n === 1 ? "" : "es"}
+                  </span>
+                  <Icono nombre="derecha" className="h-4 w-4 shrink-0 text-gray-400" />
+                </Link>
+              </li>
+            );
+          })}
         </ul>
       ) : (
-        <p className="rounded-2xl bg-white p-6 text-center text-gray-500 shadow-sm">
-          {q ? "No hay clientes que coincidan." : "Aún no hay clientes."}
-        </p>
+        <Vacio texto={q ? "No hay clientes que coincidan." : "Aún no hay clientes."} icono="clientes" />
       )}
     </div>
   );

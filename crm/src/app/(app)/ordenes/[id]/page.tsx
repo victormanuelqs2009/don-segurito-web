@@ -5,7 +5,8 @@ import { requireUsuario } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { EQUIPOS, formatoCOP, formatoFechaHora, formatoTelefono, METODOS_PAGO, totalAlCobrar } from "@/lib/formato";
 import type { Campana, Cliente, Orden, TecnicoResumen } from "@/lib/tipos";
-import { BotonWhatsApp, InsigniaEtapa, MensajeOk, PuntoTecnico, Tarjeta, Volver } from "@/components/ui";
+import { BotonWhatsApp, IconoEquipo, InsigniaEtapa, MensajeOk, PuntoTecnico, Tarjeta, Volver, claseBotonSecundario } from "@/components/ui";
+import { Icono } from "@/components/icono";
 import { reabrirOrden } from "../actions";
 import { CambioEtapa, FormAsignacion, FormCobro, FormPerdida, FormTrabajo } from "./formularios";
 import { Fotos, Repuestos, type Foto, type Repuesto } from "./repuestos-fotos";
@@ -86,12 +87,13 @@ export default async function OrdenPage({ params, searchParams }: PageProps<"/or
     <div className="mx-auto max-w-2xl space-y-4">
       <Volver href="/ordenes" texto="Órdenes" />
 
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <p className="text-sm text-gray-500">
+      <div className="flex items-start gap-3">
+        <IconoEquipo tipo={orden.tipo_equipo} className="mt-1" />
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-semibold text-gray-500">
             Orden #{orden.numero} · {EQUIPOS[orden.tipo_equipo]}
           </p>
-          <h1 className="text-2xl font-bold text-gray-900">{orden.equipo_o_problema}</h1>
+          <h1 className="text-2xl font-extrabold text-gray-900">{orden.equipo_o_problema}</h1>
         </div>
         <InsigniaEtapa etapa={orden.etapa} />
       </div>
@@ -100,7 +102,7 @@ export default async function OrdenPage({ params, searchParams }: PageProps<"/or
 
       {cliente && (
         <Tarjeta titulo="Cliente">
-          <Link href={`/clientes/${cliente.id}`} className="text-lg font-semibold text-marca">
+          <Link href={`/clientes/${cliente.id}`} className="text-lg font-bold text-marca hover:underline">
             {cliente.nombre}
           </Link>
           <p className="text-sm text-gray-600">{formatoTelefono(cliente.telefono_whatsapp)}</p>
@@ -109,7 +111,8 @@ export default async function OrdenPage({ params, searchParams }: PageProps<"/or
           )}
           <div className="mt-3 flex flex-wrap gap-2">
             <BotonWhatsApp telefono={cliente.telefono_whatsapp} mensaje={mensajeCita} />
-            <a href={`tel:+${cliente.telefono_whatsapp}`} className="rounded-xl border border-gray-300 px-3 py-2 text-sm font-semibold text-gray-700">
+            <a href={`tel:+${cliente.telefono_whatsapp}`} className={`${claseBotonSecundario} min-h-11 px-3.5 py-2 text-sm`}>
+              <Icono nombre="telefono" className="h-4.5 w-4.5" />
               Llamar
             </a>
           </div>
@@ -123,9 +126,13 @@ export default async function OrdenPage({ params, searchParams }: PageProps<"/or
               <PuntoTecnico color={orden.tecnicos.color} /> {orden.tecnicos.nombre}
             </span>
           ) : (
-            <span className="text-amber-600">Sin técnico asignado</span>
+            <span className="font-semibold text-amber-700">Sin técnico asignado</span>
           )}
-          {orden.fecha_revision && <span>📅 {formatoFechaHora(orden.fecha_revision)}</span>}
+          {orden.fecha_revision && (
+            <span className="flex items-center gap-1.5">
+              <Icono nombre="calendario" className="h-4 w-4 text-gray-400" /> {formatoFechaHora(orden.fecha_revision)}
+            </span>
+          )}
           {esAdmin && orden.campanas && <span>Campaña: {orden.campanas.nombre}</span>}
         </div>
         <CambioEtapa orden={orden} esAdmin={esAdmin} />
