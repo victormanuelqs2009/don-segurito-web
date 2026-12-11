@@ -1,0 +1,399 @@
+// Pruebas de seguridad (RLS) y reglas de negocio de la base de datos.
+//
+// Crea una base de datos temporal, aplica las migraciones y el seed, y
+// verifica, entre otras cosas, que un técnico NO puede leer ni modificar
+// datos de otros técnicos.
+//
+// Uso:  npm run test:db
+// Requiere un Postgres local. Por defecto usa
+//   postgresql://postgres:postgres@localhost:5432/postgres
+// (se puede cambiar con la variable TEST_DATABASE_URL).
+
+import { test, before, after, describe } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync, readdirSync } from "node:fs";
+import { join, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+import pg from "pg";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const supabaseDir = join(here, "..");
+const adminUrl = process.env.TEST_DATABASE_URL ?? "postgresql://postgres:postgres@localhost:5432/postgres";
+const testDb = "don_segurito_test";
+
+const EMAILS = {
+  admin: "admin1@donsegurito.com",
+  tec1: "tecnico1@donsegurito.com",
+  tec2: "tecnico2@donsegurito.com",
+  nuevo: "sin-asignar@donsegurito.com",
+};
+
+let db; // conexión como superusuario a la base de pruebas
+const ids = {}; // ids de usuarios y técnicos
+
+function urlFor(database) {
+  const u = new URL(adminUrl);
+  u.pathname = `/${database}`;
+  return u.toString();
+}
+
+/** Ejecuta fn dentro de una transacción como el usuario indicado y la deshace. */
+async function as(userId, fn) {
+  const client = await db.connect();
+  try {
+    await client.query("begin");
+    if (userId) {
+      await client.query("set local role authenticated");
+      await client.query("select set_config('request.jwt.claims', $1, true)", [
+        JSON.stringify({ sub: userId, role: "authenticated" }),
+      ]);
+    } else {
+      await client.query("set local role anon");
+    }
+    return await fn(client);
+  } finally {
+    await client.query("rollback");
+    client.release();
+  }
+}
+
+const count = async (c, sql, params = []) => Number((await c.query(sql, params)).rows[0].n);
+
+before(async () => {
+  const root = new pg.Client({ connectionString: adminUrl });
+  await root.connect();
+  await root.query(`drop database if exists ${testDb} with (force)`);
+  await root.query(`create database ${testDb}`);
+  await root.end();
+
+  db = new pg.Pool({ connectionString: urlFor(testDb), max: 4 });
+  await db.query(readFileSync(join(here, "supabase-shim.sql"), "utf8"));
+  const migrations = readdirSync(join(supabaseDir, "migrations")).filter((f) => f.endsWith(".sql")).sort();
+  for (const f of migrations) {
+    await db.query(readFileSync(join(supabaseDir, "migrations", f), "utf8"));
+  }
+  for (const [key, email] of Object.entries(EMAILS)) {
+    const { rows } = await db.query("insert into auth.users (email) values ($1) returning id", [email]);
+    ids[key] = rows[0].id;
+  }
+  await db.query(readFileSync(join(supabaseDir, "seed.sql"), "utf8"));
+  const t = await db.query("select id, profile_id from public.tecnicos");
+  for (const row of t.rows) {
+    if (row.profile_id === ids.tec1) ids.t1 = row.id;
+    if (row.profile_id === ids.tec2) ids.t2 = row.id;
+  }
+  assert.ok(ids.t1 && ids.t2, "el seed debe enlazar los dos técnicos a sus usuarios");
+});
+
+after(async () => {
+  await db?.end();
+});
+
+describe("sin sesión (anon)", () => {
+  test("no puede leer ninguna tabla", async () => {
+    for (const table of ["ordenes", "clientes", "campanas", "gastos", "tecnicos", "profiles", "orden_repuestos"]) {
+      await assert.rejects(
+        as(null, (c) => c.query(`select * from public.${table}`)),
+        /permission denied/,
+        `anon no debería poder leer ${table}`,
+      );
+    }
+  });
+});
+
+describe("técnico: lectura", () => {
+  test("solo ve sus propias órdenes", async () => {
+    const totalT1 = await count(db, "select count(*) n from ordenes where tecnico_id = $1", [ids.t1]);
+    assert.ok(totalT1 > 0);
+    await as(ids.tec1, async (c) => {
+      const { rows } = await c.query("select tecnico_id from ordenes");
+      assert.equal(rows.length, totalT1);
+      assert.ok(rows.every((r) => r.tecnico_id === ids.t1));
+    });
+  });
+
+  test("no puede leer una orden de otro técnico aunque conozca el id", async () => {
+    const { rows } = await db.query("select id from ordenes where tecnico_id = $1 limit 1", [ids.t2]);
+    await as(ids.tec1, async (c) => {
+      assert.equal(await count(c, "select count(*) n from ordenes where id = $1", [rows[0].id]), 0);
+    });
+  });
+
+  test("no ve órdenes sin asignar (leads)", async () => {
+    await as(ids.tec1, async (c) => {
+      assert.equal(await count(c, "select count(*) n from ordenes where tecnico_id is null"), 0);
+    });
+  });
+
+  test("solo ve los clientes de sus órdenes", async () => {
+    const esperados = await count(db, "select count(distinct cliente_id) n from ordenes where tecnico_id = $1", [ids.t1]);
+    await as(ids.tec1, async (c) => {
+      assert.equal(await count(c, "select count(*) n from clientes"), esperados);
+      const ajenos = await count(
+        c,
+        "select count(*) n from clientes cl where not exists (select 1 from ordenes o where o.cliente_id = cl.id and o.tecnico_id = $1)",
+        [ids.t1],
+      );
+      assert.equal(ajenos, 0);
+    });
+  });
+
+  test("no ve repuestos (ni sus costos) de órdenes de otro técnico", async () => {
+    const ajenos = await count(
+      db,
+      "select count(*) n from orden_repuestos r join ordenes o on o.id = r.orden_id where o.tecnico_id = $1",
+      [ids.t2],
+    );
+    assert.ok(ajenos > 0);
+    await as(ids.tec1, async (c) => {
+      assert.equal(
+        await count(c, "select count(*) n from orden_repuestos r where r.orden_id in (select id from ordenes where tecnico_id <> $1 or tecnico_id is null)", [ids.t1]),
+        0,
+      );
+      const { rows } = await db.query(
+        "select r.id from orden_repuestos r join ordenes o on o.id = r.orden_id where o.tecnico_id = $1 limit 1",
+        [ids.t2],
+      );
+      assert.equal(await count(c, "select count(*) n from orden_repuestos where id = $1", [rows[0].id]), 0);
+    });
+  });
+
+  test("no ve campañas, gastos (finanzas) ni otros técnicos", async () => {
+    await as(ids.tec1, async (c) => {
+      assert.equal(await count(c, "select count(*) n from campanas"), 0);
+      assert.equal(await count(c, "select count(*) n from gastos"), 0);
+      const { rows } = await c.query("select id from tecnicos");
+      assert.deepEqual(rows.map((r) => r.id), [ids.t1]);
+    });
+  });
+
+  test("no ve la comisión de otro técnico", async () => {
+    await as(ids.tec2, async (c) => {
+      const { rows } = await c.query("select tecnico_id, comision_tecnico from ordenes where comision_tecnico is not null");
+      assert.ok(rows.every((r) => r.tecnico_id === ids.t2));
+      assert.equal(await count(c, "select count(*) n from tecnicos where id = $1", [ids.t1]), 0);
+    });
+  });
+
+  test("solo ve su propio perfil", async () => {
+    await as(ids.tec1, async (c) => {
+      const { rows } = await c.query("select id from profiles");
+      assert.deepEqual(rows.map((r) => r.id), [ids.tec1]);
+    });
+  });
+
+  test("un usuario sin técnico asignado no ve nada", async () => {
+    await as(ids.nuevo, async (c) => {
+      assert.equal(await count(c, "select count(*) n from ordenes"), 0);
+      assert.equal(await count(c, "select count(*) n from clientes"), 0);
+      assert.equal(await count(c, "select count(*) n from configuracion_negocio"), 0);
+    });
+  });
+
+  test("un técnico desactivado deja de ver sus órdenes", async () => {
+    const client = await db.connect();
+    try {
+      await client.query("begin");
+      await client.query("update tecnicos set activo = false where id = $1", [ids.t1]);
+      await client.query("set local role authenticated");
+      await client.query("select set_config('request.jwt.claims', $1, true)", [JSON.stringify({ sub: ids.tec1 })]);
+      assert.equal(await count(client, "select count(*) n from ordenes"), 0);
+    } finally {
+      await client.query("rollback");
+      client.release();
+    }
+  });
+});
+
+describe("técnico: escritura", () => {
+  const ordenDe = async (tecnico, etapa) =>
+    (await db.query("select id from ordenes where tecnico_id = $1 and etapa = $2 limit 1", [tecnico, etapa])).rows[0].id;
+
+  test("no puede modificar órdenes de otro técnico", async () => {
+    const ajena = await ordenDe(ids.t2, "revisado");
+    await as(ids.tec1, async (c) => {
+      const r = await c.query("update ordenes set diagnostico = 'hackeado' where id = $1", [ajena]);
+      assert.equal(r.rowCount, 0);
+    });
+  });
+
+  test("puede registrar diagnóstico y avanzar etapa en su orden", async () => {
+    const propia = await ordenDe(ids.t1, "revision_agendada");
+    await as(ids.tec1, async (c) => {
+      const r = await c.query(
+        "update ordenes set diagnostico = 'Motor ok, falla en sello', etapa = 'revisado' where id = $1 returning etapa",
+        [propia],
+      );
+      assert.equal(r.rowCount, 1);
+      assert.equal(r.rows[0].etapa, "revisado");
+    });
+  });
+
+  test("no puede pasarse una orden a otro técnico, cobrarla ni cambiar el valor de la revisión", async () => {
+    const propia = await ordenDe(ids.t1, "terminado");
+    for (const sql of [
+      "update ordenes set tecnico_id = $2 where id = $1",
+      "update ordenes set etapa = 'cobrado' where id = $1",
+      "update ordenes set etapa = 'perdido' where id = $1",
+      "update ordenes set valor_revision = 0 where id = $1",
+      "update ordenes set reparacion_aceptada = false where id = $1",
+      "update ordenes set fecha_revision = now() where id = $1",
+    ]) {
+      await assert.rejects(
+        as(ids.tec1, (c) => c.query(sql, sql.includes("$2") ? [propia, ids.t2] : [propia])),
+        /(técnico|row-level security)/,
+        sql,
+      );
+    }
+  });
+
+  test("no puede modificar una orden ya cobrada", async () => {
+    const cobrada = await ordenDe(ids.t1, "cobrado");
+    await assert.rejects(
+      as(ids.tec1, (c) => c.query("update ordenes set diagnostico = 'x' where id = $1", [cobrada])),
+      /cerrada/,
+    );
+    await assert.rejects(
+      as(ids.tec1, (c) =>
+        c.query("insert into orden_repuestos (orden_id, descripcion, costo_negocio, precio_cliente) values ($1, 'x', 1, 1)", [cobrada]),
+      ),
+      /row-level security/,
+    );
+  });
+
+  test("no puede agregar repuestos en órdenes de otro técnico", async () => {
+    const ajena = await ordenDe(ids.t2, "reparacion_aprobada");
+    await assert.rejects(
+      as(ids.tec1, (c) =>
+        c.query("insert into orden_repuestos (orden_id, descripcion, costo_negocio, precio_cliente) values ($1, 'x', 1, 1)", [ajena]),
+      ),
+      /row-level security/,
+    );
+  });
+
+  test("agrega repuestos en su orden abierta y el total se recalcula", async () => {
+    const propia = await ordenDe(ids.t1, "terminado");
+    await as(ids.tec1, async (c) => {
+      const antes = (await c.query("select total_cobrado, costo_repuestos from ordenes where id = $1", [propia])).rows[0];
+      await c.query(
+        "insert into orden_repuestos (orden_id, descripcion, costo_negocio, precio_cliente, cantidad) values ($1, 'Filtro', 5000, 10000, 2)",
+        [propia],
+      );
+      const despues = (await c.query("select total_cobrado, costo_repuestos from ordenes where id = $1", [propia])).rows[0];
+      assert.equal(despues.total_cobrado - antes.total_cobrado, 20000);
+      assert.equal(despues.costo_repuestos - antes.costo_repuestos, 10000);
+    });
+  });
+
+  test("no puede crear clientes, órdenes, campañas ni gastos", async () => {
+    const cliente = (await db.query("select id from clientes limit 1")).rows[0].id;
+    for (const [sql, params] of [
+      ["insert into clientes (nombre, telefono_whatsapp) values ('X', '3009998877')", []],
+      ["insert into ordenes (cliente_id, equipo_o_problema, tecnico_id) values ($1, 'x', $2)", [cliente, ids.t1]],
+      ["insert into campanas (nombre) values ('x')", []],
+      ["insert into gastos (categoria, valor) values ('otros', 1)", []],
+    ]) {
+      await assert.rejects(as(ids.tec1, (c) => c.query(sql, params)), /row-level security/, sql);
+    }
+  });
+
+  test("no puede volverse admin", async () => {
+    await as(ids.tec1, async (c) => {
+      const r = await c.query("update profiles set rol = 'admin' where id = $1", [ids.tec1]);
+      assert.equal(r.rowCount, 0);
+    });
+    const rol = (await db.query("select rol from profiles where id = $1", [ids.tec1])).rows[0].rol;
+    assert.equal(rol, "tecnico");
+  });
+
+  test("fotos: solo sube a la carpeta de sus órdenes abiertas", async () => {
+    const propia = await ordenDe(ids.t1, "terminado");
+    const ajena = await ordenDe(ids.t2, "reparacion_aprobada");
+    await as(ids.tec1, async (c) => {
+      const r = await c.query("insert into storage.objects (bucket_id, name) values ('orden-fotos', $1)", [`${propia}/foto.jpg`]);
+      assert.equal(r.rowCount, 1);
+    });
+    await assert.rejects(
+      as(ids.tec1, (c) => c.query("insert into storage.objects (bucket_id, name) values ('orden-fotos', $1)", [`${ajena}/foto.jpg`])),
+      /row-level security/,
+    );
+    await assert.rejects(
+      as(ids.tec1, (c) => c.query("insert into storage.objects (bucket_id, name) values ('orden-fotos', 'sin-carpeta.jpg')")),
+      /row-level security/,
+    );
+  });
+});
+
+describe("admin", () => {
+  test("ve todo", async () => {
+    const total = await count(db, "select count(*) n from ordenes");
+    await as(ids.admin, async (c) => {
+      assert.equal(await count(c, "select count(*) n from ordenes"), total);
+      assert.equal(await count(c, "select count(*) n from campanas"), 3);
+      assert.equal(await count(c, "select count(*) n from tecnicos"), 2);
+      assert.ok((await count(c, "select count(*) n from gastos")) > 0);
+      assert.equal(await count(c, "select count(*) n from profiles"), Object.keys(EMAILS).length);
+    });
+  });
+
+  test("puede cobrar una orden", async () => {
+    const terminada = (await db.query("select id from ordenes where tecnico_id = $1 and etapa = 'terminado' limit 1", [ids.t1])).rows[0].id;
+    await as(ids.admin, async (c) => {
+      const r = await c.query("update ordenes set etapa = 'cobrado', metodo_pago = 'efectivo' where id = $1 returning fecha_cobro", [terminada]);
+      assert.ok(r.rows[0].fecha_cobro);
+    });
+  });
+});
+
+describe("reglas de negocio", () => {
+  test("con reparación: la revisión no se cobra y la comisión (30% de mano de obra) queda congelada", async () => {
+    // Orden 9 del seed: mano de obra 100.000, repuestos 30.000 + 2 × 25.000
+    const o = (await db.query("select * from ordenes where tecnico_id = $1 and etapa = 'cobrado'", [ids.t1])).rows[0];
+    assert.equal(o.reparacion_aceptada, true);
+    assert.equal(o.valor_revision_cobrado, 0);
+    assert.equal(o.total_repuestos_cliente, 80000);
+    assert.equal(o.costo_repuestos, 39000);
+    assert.equal(o.total_cobrado, 180000);
+    assert.equal(o.comision_tecnico, 30000);
+
+    const client = await db.connect();
+    try {
+      await client.query("begin");
+      await client.query("update tecnicos set valor_comision = 50 where id = $1", [ids.t1]);
+      await client.query("update ordenes set descripcion_trabajo = 'editada' where id = $1", [o.id]);
+      const despues = (await client.query("select comision_tecnico from ordenes where id = $1", [o.id])).rows[0];
+      assert.equal(despues.comision_tecnico, 30000, "la comisión no debe cambiar después de cobrada");
+    } finally {
+      await client.query("rollback");
+      client.release();
+    }
+  });
+
+  test("sin reparación: se cobra solo la revisión (30.000)", async () => {
+    const o = (await db.query("select * from ordenes where tecnico_id = $1 and etapa = 'cobrado'", [ids.t2])).rows[0];
+    assert.equal(o.reparacion_aceptada, false);
+    assert.equal(o.valor_revision_cobrado, 30000);
+    assert.equal(o.total_cobrado, 30000);
+    assert.equal(o.comision_tecnico, 25000); // valor fijo por orden
+  });
+
+  test("aprobar la reparación quita el cobro de la revisión", async () => {
+    const o = (await db.query("select id from ordenes where tecnico_id = $1 and etapa = 'cotizado' limit 1", [ids.t1])).rows[0];
+    await as(ids.tec1, async (c) => {
+      const antes = (await c.query("select total_cobrado from ordenes where id = $1", [o.id])).rows[0].total_cobrado;
+      assert.equal(antes, 30000 + 120000 + 250000);
+      const r = await c.query("update ordenes set etapa = 'reparacion_aprobada' where id = $1 returning total_cobrado, valor_revision_cobrado", [o.id]);
+      assert.equal(r.rows[0].valor_revision_cobrado, 0);
+      assert.equal(r.rows[0].total_cobrado, 120000 + 250000);
+    });
+  });
+
+  test("los teléfonos se normalizan y no se duplican clientes", async () => {
+    const { rows } = await db.query("select telefono_whatsapp from clientes where nombre = 'Paola Andrea Gómez'");
+    assert.equal(rows[0].telefono_whatsapp, "573000000005");
+    await assert.rejects(
+      as(ids.admin, (c) => c.query("insert into clientes (nombre, telefono_whatsapp) values ('Duplicado', '+57 (300) 000-0001')")),
+      /duplicate key|clientes_telefono_whatsapp_key/,
+    );
+  });
+});

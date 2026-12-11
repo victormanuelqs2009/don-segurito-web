@@ -1,0 +1,118 @@
+# Guía de instalación del CRM (paso a paso, sin programar)
+
+Tiempo aproximado: 30 a 45 minutos. Necesitas un computador con navegador.
+Vas a hacer 4 cosas: **(A)** crear la base de datos en Supabase,
+**(B)** crear los usuarios, **(C)** publicar la app en Vercel y
+**(D)** conectar el dominio `app.donsegurito.com`.
+
+> 🔒 Regla de oro: las llaves que dicen **secret** o **service_role** nunca se
+> pegan en la app, en GitHub ni en WhatsApp. Solo usamos la llave **publishable**
+> (o "anon"), que es pública por diseño.
+
+---
+
+## A. Crear la base de datos en Supabase
+
+1. Entra a <https://supabase.com> y crea una cuenta (puedes usar tu GitHub).
+2. Clic en **New project**.
+   - **Name:** `don-segurito`
+   - **Database password:** clic en "Generate a password" y **guárdala** en un lugar seguro.
+   - **Region:** la más cercana, por ejemplo *East US (North Virginia)* o *São Paulo*.
+   - Clic en **Create new project** y espera 1–2 minutos.
+3. En el menú de la izquierda abre **SQL Editor**.
+4. Vas a pegar 5 archivos, **uno por uno y en este orden**. Están en GitHub, en la
+   carpeta `crm/supabase/migrations/`:
+   1. `20261211000100_esquema_base.sql`
+   2. `20261211000200_reglas_de_negocio.sql`
+   3. `20261211000300_seguridad_rls.sql`
+   4. `20261211000400_storage_fotos.sql`
+   5. `20261211000500_configuracion_inicial.sql`
+
+   Para cada uno: ábrelo en GitHub → botón **Raw** (o el ícono de copiar) →
+   copia todo → en Supabase clic en **New query** → pega → **Run**. Debe decir
+   *Success. No rows returned*. Si sale un error rojo, para y mándame captura.
+5. Desactiva el registro libre (solo ustedes crean usuarios):
+   **Authentication → Sign In / Providers** → apaga **Allow new users to sign up** → **Save**.
+   Deja activado **Email** como proveedor.
+
+## B. Crear los usuarios (2 admin + 2 técnicos)
+
+1. Ve a **Authentication → Users → Add user → Create new user**.
+2. Escribe el correo y una contraseña, y marca **Auto Confirm User**. Clic en **Create user**.
+3. Repite para cada persona: tú, tu papá y los 2 técnicos (cada uno con su correo).
+4. Para que tú y tu papá sean **administradores** y cargar los datos de ejemplo:
+   - Abre `crm/supabase/seed.sql` en GitHub y cópialo.
+   - En **SQL Editor → New query**, pégalo.
+   - Arriba del archivo hay 6 líneas marcadas con ✏️: cambia los correos por
+     los reales (los 2 admin y los 2 técnicos) y los nombres de los admin.
+   - **Run**. Debe decir *Datos de ejemplo cargados*.
+
+   Esto crea 2 técnicos, 3 campañas, 9 clientes y 11 órdenes en distintas etapas.
+   Cuando ya quieran trabajar con datos reales, corre `borrar_datos_demo.sql` en el
+   SQL Editor (borra clientes, órdenes, campañas, técnicos y gastos, no los usuarios).
+
+   > Si en el futuro necesitas hacer admin a alguien sin el seed, pega esto en el
+   > SQL Editor cambiando el correo:
+   > ```sql
+   > update public.profiles set rol = 'admin'
+   > where id = (select id from auth.users where email = 'correo@ejemplo.com');
+   > ```
+
+5. Copia las 2 llaves que necesita la app: **Project Settings → API Keys** (o **Data API**):
+   - **Project URL** (algo como `https://abcd1234.supabase.co`)
+   - **Publishable key** (empieza por `sb_publishable_…`). Si tu proyecto muestra
+     "anon public" en vez de publishable, usa esa.
+
+## C. Publicar la app en Vercel
+
+1. Entra a <https://vercel.com> y crea una cuenta con tu GitHub.
+2. **Add New… → Project** → busca `don-segurito-web` → **Import**.
+3. En la configuración:
+   - **Root Directory:** clic en **Edit** y elige la carpeta **`crm`** (¡importante!).
+   - **Framework Preset:** Next.js (se detecta solo).
+   - Abre **Environment Variables** y agrega 2:
+
+     | Name | Value |
+     | ---- | ----- |
+     | `NEXT_PUBLIC_SUPABASE_URL` | la Project URL del paso B.5 |
+     | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | la Publishable key del paso B.5 |
+4. Clic en **Deploy** y espera 1–2 minutos. Te da un enlace tipo
+   `don-segurito-web.vercel.app`. Ábrelo y entra con tu correo y contraseña.
+
+> Si cambias una variable después, ve a **Deployments → ⋯ → Redeploy** para que tome el cambio.
+
+## D. Conectar app.donsegurito.com
+
+1. En Vercel, dentro del proyecto: **Settings → Domains → Add** → escribe
+   `app.donsegurito.com` → **Add**.
+2. Vercel te mostrará un registro **CNAME** (Name: `app`, Value: algo como
+   `cname.vercel-dns.com` u otro valor que te indique). Copia exactamente lo que
+   te muestre.
+3. Entra donde compraste el dominio donsegurito.com (GoDaddy, Namecheap, Hostinger,
+   Google/Squarespace, etc.) → **DNS** → **Agregar registro**:
+   - Tipo: `CNAME`
+   - Nombre/Host: `app`
+   - Valor/Apunta a: lo que te dio Vercel
+   - TTL: automático
+   No toques los registros que ya existen (son los del sitio actual).
+4. Espera de 5 minutos a unas horas. Cuando Vercel muestre ✅ "Valid Configuration",
+   ya funciona con candado (https).
+5. En Supabase: **Authentication → URL Configuration** → **Site URL** =
+   `https://app.donsegurito.com` → **Save**.
+
+## E. Instalar en el celular
+
+- **Android (Chrome):** abre `app.donsegurito.com`, menú ⋮ → **Instalar aplicación**.
+- **iPhone (Safari):** botón Compartir → **Agregar a inicio**.
+
+## ¿Qué probar en esta Fase 1?
+
+1. Entrar como admin: ves "+ Nuevo lead", citas de hoy, pendientes de cobro y en
+   **Más** aparecen Finanzas, Comisiones y Administración.
+2. Entrar como técnico: solo ves **tus** citas y órdenes; si escribes
+   `/finanzas` en la barra te devuelve al inicio.
+3. Instalar la app en el celular y abrirla desde el ícono.
+4. Contraseña equivocada → mensaje "Correo o contraseña incorrectos".
+
+Las pantallas de órdenes, agenda, clientes, etc. muestran "Fase 2/3/4": se
+construyen en las próximas fases.

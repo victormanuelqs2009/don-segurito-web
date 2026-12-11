@@ -1,0 +1,26 @@
+@import "tailwindcss";
+
+@theme inline {
+  --color-marca: #1d5fa8;
+  --color-marca-oscuro: #164a84;
+  --color-marca-claro: #e8f0fa;
+  --color-acento: #ea7a2b;
+  --font-sans: var(--font-geist-sans), system-ui, sans-serif;
+}
+
+html {
+  -webkit-tap-highlight-color: transparent;
+}
+
+body {
+  background: #f4f6f9;
+  color: #1f2937;
+}
+
+/* Espacio para la barra inferior y el "notch" en celulares */
+.pb-barra {
+  padding-bottom: calc(5rem + env(safe-area-inset-bottom));
+}
+.safe-bottom {
+  padding-bottom: env(safe-area-inset-bottom);
+}
