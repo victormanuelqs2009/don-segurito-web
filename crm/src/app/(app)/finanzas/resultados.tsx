@@ -477,8 +477,8 @@ export function Resultados({
                 conTotal
               />
               <p className="mt-3 text-xs text-gray-500">
-                Vincula cada campaña, conjunto o anuncio de Meta con la campaña de la app a la que llegan sus leads (la del mensaje de WhatsApp). Gana el
-                vínculo más específico: anuncio, luego conjunto, luego campaña. “Igual que arriba” usa el vínculo de su conjunto o campaña. El alcance aparece cuando ves un mes completo.
+                Cada campaña nueva de Meta se crea y se vincula sola con una campaña de la app del mismo nombre. Solo cambia “Vinculada a” si
+                quieres separar anuncios de una misma campaña (por ejemplo lavadoras y neveras). “Igual que arriba” usa el vínculo de su conjunto o campaña. El alcance aparece cuando ves un mes completo.
               </p>
             </>
           )}
