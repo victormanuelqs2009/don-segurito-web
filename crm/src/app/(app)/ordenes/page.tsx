@@ -53,24 +53,33 @@ export default async function OrdenesPage({ searchParams }: PageProps<"/ordenes"
         accion={esAdmin ? <BotonNuevoLead compacto /> : undefined}
       />
 
-      <form className="mb-4 flex flex-wrap items-center gap-2" role="search">
-        <CampoBuscar defaultValue={q} placeholder="Buscar cliente, teléfono, equipo o #" className="w-full sm:w-auto sm:flex-1" />
-        {esAdmin && (
-          <select name="tecnico" defaultValue={tecnico} aria-label="Técnico" className={`${claseInput} min-w-0 flex-1 sm:w-auto sm:flex-none`}>
-            <option value="">Todos los técnicos</option>
-            <option value="sin">Sin asignar</option>
-            {(tecnicos ?? []).map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.nombre}
-              </option>
-            ))}
-          </select>
-        )}
-        <label className="flex min-h-12 items-center gap-2 rounded-xl px-1 text-sm font-medium text-gray-600">
-          <input type="checkbox" name="cerradas" value="1" defaultChecked={verCerradas} className="h-5 w-5 rounded" />
-          Ver cerradas antiguas
-        </label>
-        <button className={claseBoton}>Buscar</button>
+      <form className="mb-4 space-y-2" role="search">
+        <div className="flex gap-2">
+          <CampoBuscar defaultValue={q} placeholder="Buscar cliente, teléfono o #" className="flex-1" />
+          <button className={`${claseBoton} shrink-0`}>Buscar</button>
+        </div>
+        <details className="group" open={Boolean(tecnico) || verCerradas}>
+          <summary className="flex min-h-10 w-fit cursor-pointer list-none items-center gap-1 text-sm font-semibold text-gray-600 select-none">
+            Filtros{(tecnico ? 1 : 0) + (verCerradas ? 1 : 0) > 0 ? ` (${(tecnico ? 1 : 0) + (verCerradas ? 1 : 0)})` : ""}
+          </summary>
+          <div className="flex flex-wrap items-center gap-2 pt-1">
+            {esAdmin && (
+              <select name="tecnico" defaultValue={tecnico} aria-label="Técnico" className={`${claseInput} min-w-0 flex-1 sm:w-auto sm:flex-none`}>
+                <option value="">Todos los técnicos</option>
+                <option value="sin">Sin asignar</option>
+                {(tecnicos ?? []).map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.nombre}
+                  </option>
+                ))}
+              </select>
+            )}
+            <label className="flex min-h-12 items-center gap-2 rounded-xl px-1 text-sm font-medium text-gray-600">
+              <input type="checkbox" name="cerradas" value="1" defaultChecked={verCerradas} className="h-5 w-5 rounded" />
+              Ver cerradas antiguas
+            </label>
+          </div>
+        </details>
       </form>
 
       {error && (
