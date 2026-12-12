@@ -36,7 +36,7 @@ function fechaCorta(dia: string) {
 }
 
 function reglaComision(t: Tecnico) {
-  return t.tipo_comision === "valor_fijo" ? `${formatoCOP(t.valor_comision)} fijos por orden` : `${t.valor_comision}% de la mano de obra`;
+  return t.tipo_comision === "valor_fijo" ? `${formatoCOP(t.valor_comision)} fijos por orden` : `${t.valor_comision}% del valor del servicio`;
 }
 
 export default async function ComisionesPage({ searchParams }: PageProps<"/comisiones">) {
@@ -155,7 +155,7 @@ export default async function ComisionesPage({ searchParams }: PageProps<"/comis
                   <thead>
                     <tr className="border-b border-gray-200 text-left text-xs uppercase tracking-wide text-gray-500">
                       <th className="py-2 pr-3">Orden</th>
-                      <th className="px-3 py-2 text-right">Mano de obra</th>
+                      <th className="px-3 py-2 text-right">Valor del servicio</th>
                       <th className="hidden px-3 py-2 text-right sm:table-cell">Cobrado</th>
                       <th className="py-2 pl-3 text-right">Comisión</th>
                     </tr>

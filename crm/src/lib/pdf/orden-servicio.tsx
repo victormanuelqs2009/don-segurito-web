@@ -1,6 +1,6 @@
 import { Document, Image, Page, StyleSheet, Text, View } from "@react-pdf/renderer";
-import { EQUIPOS, formatoCOP, formatoFechaHora, formatoTelefono } from "@/lib/formato";
-import type { TipoEquipo } from "@/lib/tipos";
+import { EQUIPOS, formatoCOP, formatoFechaCorta, formatoFechaHora, formatoTelefono, METODOS_PAGO } from "@/lib/formato";
+import type { MetodoPago, TipoEquipo } from "@/lib/tipos";
 
 export type DatosOrdenServicio = {
   negocio: {
@@ -24,9 +24,12 @@ export type DatosOrdenServicio = {
     diagnostico: string | null;
     descripcion_trabajo: string | null;
     valor_mano_obra: number;
-    abono: number;
     fecha_revision: string | null;
   };
+  /** Abonos hasta la fecha de este documento (el último es el del recibo, si lo hay). */
+  abonos: { valor: number; metodo: MetodoPago; created_at: string }[];
+  /** Si el PDF es el recibo de un abono puntual. */
+  recibo: { valor: number; metodo: MetodoPago; created_at: string } | null;
   total: number;
   cliente: { nombre: string; cedula: string | null; telefono_whatsapp: string; direccion: string | null; barrio: string | null };
   tecnico: { nombre: string; cedula: string | null; telefono: string | null } | null;
@@ -80,7 +83,11 @@ const s = StyleSheet.create({
 export function OrdenServicioPDF({ d }: { d: DatosOrdenServicio }) {
   const o = d.orden;
   const n = d.negocio;
-  const abono = Math.min(o.abono, d.total);
+  const nombreMetodo = (m: MetodoPago) => METODOS_PAGO.find((x) => x.valor === m)?.nombre ?? m;
+  const abono = Math.min(
+    d.abonos.reduce((t, a) => t + a.valor, 0),
+    d.total,
+  );
   const saldo = d.total - abono;
   const hayCuenta = Boolean(n.cuenta_numero);
 
@@ -108,8 +115,10 @@ export function OrdenServicioPDF({ d }: { d: DatosOrdenServicio }) {
         </View>
 
         <View style={s.banda}>
-          <Text style={s.bandaTxt}>Reparación aprobada por el cliente</Text>
-          <Text style={s.bandaSub}>Fecha: {formatoFechaHora(d.generado.toISOString())}</Text>
+          <Text style={s.bandaTxt}>
+            {d.recibo ? `Abono recibido: ${formatoCOP(d.recibo.valor)}${d.recibo.metodo === "otro" ? "" : ` (${nombreMetodo(d.recibo.metodo)})`}` : "Reparación aprobada por el cliente"}
+          </Text>
+          <Text style={s.bandaSub}>Fecha: {formatoFechaHora(d.recibo?.created_at ?? d.generado.toISOString())}</Text>
         </View>
 
         <View style={s.dos}>
@@ -156,7 +165,7 @@ export function OrdenServicioPDF({ d }: { d: DatosOrdenServicio }) {
           </View>
           {o.valor_mano_obra > 0 && (
             <View style={s.fila}>
-              <Text style={s.col1}>Mano de obra</Text>
+              <Text style={s.col1}>Valor del servicio</Text>
               <Text style={s.colN}>1</Text>
               <Text style={s.colV}>{formatoCOP(o.valor_mano_obra)}</Text>
             </View>
@@ -206,8 +215,16 @@ export function OrdenServicioPDF({ d }: { d: DatosOrdenServicio }) {
               <Text>Valor total</Text>
               <Text style={s.fuerte}>{formatoCOP(d.total)}</Text>
             </View>
+            {d.abonos.map((a, i) => (
+              <View key={i} style={s.tFila}>
+                <Text style={{ fontSize: 8.5 }}>
+                  Abono {formatoFechaCorta(a.created_at)}{a.metodo === "otro" ? "" : ` · ${nombreMetodo(a.metodo)}`}
+                </Text>
+                <Text style={[s.fuerte, { color: NARANJA }]}>- {formatoCOP(a.valor)}</Text>
+              </View>
+            ))}
             <View style={[s.tFila, { borderBottomWidth: 0.5, borderBottomColor: LINEA }]}>
-              <Text>Abono recibido</Text>
+              <Text>Total abonado</Text>
               <Text style={[s.fuerte, { color: NARANJA }]}>- {formatoCOP(abono)}</Text>
             </View>
             <View style={s.saldo}>

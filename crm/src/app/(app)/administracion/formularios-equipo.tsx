@@ -50,7 +50,7 @@ export function FormTecnico({ tecnico, usuarios }: { tecnico?: TecnicoAdmin; usu
         <div>
           <Etiqueta htmlFor={`tc-${s}`}>Tipo de comisión</Etiqueta>
           <select id={`tc-${s}`} name="tipo_comision" defaultValue={tecnico?.tipo_comision ?? "porcentaje_mano_obra"} className={claseInput}>
-            <option value="porcentaje_mano_obra">% de la mano de obra</option>
+            <option value="porcentaje_mano_obra">% del valor del servicio</option>
             <option value="valor_fijo">Valor fijo por orden cobrada</option>
           </select>
         </div>
@@ -149,7 +149,7 @@ export function FormNuevaPersona() {
         <div>
           <Etiqueta htmlFor="np-tc">Tipo de comisión</Etiqueta>
           <select id="np-tc" name="tipo_comision" defaultValue="porcentaje_mano_obra" className={claseInput}>
-            <option value="porcentaje_mano_obra">% de la mano de obra</option>
+            <option value="porcentaje_mano_obra">% del valor del servicio</option>
             <option value="valor_fijo">Valor fijo por orden cobrada</option>
           </select>
         </div>

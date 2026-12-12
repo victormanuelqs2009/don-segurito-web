@@ -15,7 +15,8 @@ export async function GET(request: NextRequest, ctx: RouteContext<"/ordenes/[id]
   const { id } = await ctx.params;
   const supabase = await createClient();
 
-  const [{ data: orden }, { data: repuestos }, { data: negocio }] = await Promise.all([
+  const pagoId = request.nextUrl.searchParams.get("pago");
+  const [{ data: orden }, { data: repuestos }, { data: negocio }, { data: pagos }] = await Promise.all([
     supabase
       .from("ordenes")
       .select("*, clientes(nombre, cedula, telefono_whatsapp, direccion, barrio), tecnicos(nombre, cedula, telefono)")
@@ -27,6 +28,7 @@ export async function GET(request: NextRequest, ctx: RouteContext<"/ordenes/[id]
       .select("nombre, nit, telefono_whatsapp, ciudad, direccion, logo_url, cuenta_banco, cuenta_tipo, cuenta_numero, cuenta_titular, cuenta_documento, condiciones_orden")
       .eq("id", 1)
       .maybeSingle(),
+    supabase.from("orden_pagos").select("id, valor, metodo, created_at").eq("orden_id", id).order("created_at"),
   ]);
   if (!orden || !orden.clientes) return new NextResponse("Orden no encontrada", { status: 404 });
 
@@ -38,6 +40,13 @@ export async function GET(request: NextRequest, ctx: RouteContext<"/ordenes/[id]
   } catch {
     logo = null;
   }
+
+  // Recibo de un abono: solo cuentan los abonos hasta ese.
+  const todos = pagos ?? [];
+  const corte = pagoId ? todos.findIndex((p) => p.id === pagoId) : -1;
+  if (pagoId && corte < 0) return new NextResponse("Abono no encontrado", { status: 404 });
+  const abonos = corte >= 0 ? todos.slice(0, corte + 1) : todos;
+  const recibo = corte >= 0 ? todos[corte] : null;
 
   const datos: DatosOrdenServicio = {
     negocio: {
@@ -56,6 +65,8 @@ export async function GET(request: NextRequest, ctx: RouteContext<"/ordenes/[id]
     logo,
     orden,
     total: totalAlCobrar(orden),
+    abonos,
+    recibo,
     cliente: orden.clientes,
     tecnico: orden.tecnicos ?? null,
     repuestos: repuestos ?? [],
@@ -63,7 +74,7 @@ export async function GET(request: NextRequest, ctx: RouteContext<"/ordenes/[id]
   };
 
   const pdf = await renderToBuffer(createElement(OrdenServicioPDF, { d: datos }) as Parameters<typeof renderToBuffer>[0]);
-  const nombre = `orden-servicio-${orden.numero}-don-segurito.pdf`;
+  const nombre = recibo ? `abono-${orden.numero}-${corte + 1}-don-segurito.pdf` : `orden-servicio-${orden.numero}-don-segurito.pdf`;
   return new NextResponse(new Uint8Array(pdf), {
     headers: {
       "Content-Type": "application/pdf",
