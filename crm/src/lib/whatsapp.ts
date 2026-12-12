@@ -37,7 +37,7 @@ export { VENTANA_MS, ventanaAbierta, horasRestantes } from "./whatsapp-formato";
 // ---------------------------------------------------------------------
 // Enviar
 // ---------------------------------------------------------------------
-type RespuestaEnvio = { ok: true; wamid: string } | { ok: false; error: string };
+type RespuestaEnvio = { ok: true; wamid: string; mediaId?: string } | { ok: false; error: string };
 
 function mensajeDeError(status: number, cuerpo: unknown): string {
   const e = (cuerpo as { error?: { code?: number; message?: string; error_data?: { details?: string } } })?.error;
@@ -79,18 +79,37 @@ export function enviarTexto(para: string, texto: string): Promise<RespuestaEnvio
   return enviar(para, { type: "text", text: { body: texto, preview_url: true } });
 }
 
+async function subir(archivo: File, tipo: string, nombre: string): Promise<{ id: string } | { error: string }> {
+  const datos = new FormData();
+  datos.append("messaging_product", "whatsapp");
+  datos.append("type", tipo);
+  datos.append("file", new Blob([await archivo.arrayBuffer()], { type: tipo }), nombre);
+  const { status, cuerpo } = await llamar("media", { method: "POST", body: datos });
+  const id = (cuerpo as { id?: string })?.id;
+  return status >= 300 || !id ? { error: mensajeDeError(status, cuerpo) } : { id };
+}
+
 export async function enviarFoto(para: string, foto: File, pie?: string): Promise<RespuestaEnvio> {
   try {
-    const datos = new FormData();
-    datos.append("messaging_product", "whatsapp");
-    datos.append("type", foto.type || "image/jpeg");
-    datos.append("file", foto, foto.name || "foto.jpg");
-    const { status, cuerpo } = await llamar("media", { method: "POST", body: datos });
-    const id = (cuerpo as { id?: string })?.id;
-    if (status >= 300 || !id) return { ok: false, error: mensajeDeError(status, cuerpo) };
-    return enviar(para, { type: "image", image: { id, ...(pie ? { caption: pie } : {}) } });
+    const s = await subir(foto, foto.type || "image/jpeg", foto.name || "foto.jpg");
+    if ("error" in s) return { ok: false, error: s.error };
+    const r = await enviar(para, { type: "image", image: { id: s.id, ...(pie ? { caption: pie } : {}) } });
+    return r.ok ? { ...r, mediaId: s.id } : r;
   } catch {
     return { ok: false, error: "No se pudo subir la foto. Intenta de nuevo." };
+  }
+}
+
+/** Nota de voz: ogg/opus sale como nota de voz; mp3 como audio normal. */
+export async function enviarAudio(para: string, audio: File): Promise<RespuestaEnvio> {
+  try {
+    const ogg = audio.type.startsWith("audio/ogg");
+    const s = await subir(audio, ogg ? "audio/ogg" : "audio/mpeg", ogg ? "nota.ogg" : "nota.mp3");
+    if ("error" in s) return { ok: false, error: s.error };
+    const r = await enviar(para, { type: "audio", audio: { id: s.id, ...(ogg ? { voice: true } : {}) } });
+    return r.ok ? { ...r, mediaId: s.id } : r;
+  } catch {
+    return { ok: false, error: "No se pudo subir el audio. Intenta de nuevo." };
   }
 }
 
@@ -118,6 +137,8 @@ export interface MensajeWebhook {
 }
 
 type Obj = Record<string, unknown>;
+/** Si Kapso no guardó el archivo, se guarda el id de WhatsApp con este prefijo. */
+export const MEDIA_WA = "wa-media:";
 const obj = (v: unknown): Obj => (v && typeof v === "object" ? (v as Obj) : {});
 const str = (v: unknown): string | null => (typeof v === "string" && v.trim() ? v.trim() : null);
 
@@ -207,7 +228,7 @@ function unMensaje(item: Obj, evento: string | null): MensajeWebhook | null {
     enviadoAt,
     tipo,
     texto: textoDe(m, tipo),
-    mediaUrl: str(k.media_url),
+    mediaUrl: str(k.media_url) ?? str(obj(k.media_data).url) ?? (str(obj(m[tipo]).id) ? `${MEDIA_WA}${str(obj(m[tipo]).id)}` : null),
     estado: direccion === "entrante" ? "recibido" : estado,
     error,
     origen: str(k.origin),
@@ -231,9 +252,20 @@ export function leerWebhook(cuerpo: unknown, evento: string | null): MensajeWebh
 // ---------------------------------------------------------------------
 type Pagina = { data: Obj[]; despues: string | null };
 
+/** Kapso limita cuántas consultas se hacen por minuto (error 429). */
+export class LimiteKapso extends Error {}
+
+const esperar = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
 async function pagina(ruta: string, query: Record<string, string | undefined>): Promise<Pagina> {
   const qs = new URLSearchParams(Object.entries(query).filter((e): e is [string, string] => Boolean(e[1])));
-  const { status, cuerpo } = await llamar(`${ruta}?${qs}`, { method: "GET" });
+  let { status, cuerpo } = await llamar(`${ruta}?${qs}`, { method: "GET" });
+  // Si Kapso pide calma, se espera un poco y se reintenta (1, 2, 4 y 8 segundos).
+  for (let espera = 1000; status === 429 && espera <= 8000; espera *= 2) {
+    await esperar(espera);
+    ({ status, cuerpo } = await llamar(`${ruta}?${qs}`, { method: "GET" }));
+  }
+  if (status === 429) throw new LimiteKapso("Kapso pidió una pausa por muchas consultas seguidas.");
   if (status >= 300) throw new Error(mensajeDeError(status, cuerpo));
   const c = obj(cuerpo);
   const data = Array.isArray(c.data) ? (c.data as Obj[]) : [];
@@ -246,7 +278,7 @@ export function conversacionesKapso(despues?: string, telefono?: string): Promis
 }
 
 export function mensajesKapso(conversacionId: string, despues?: string): Promise<Pagina> {
-  return pagina("messages", { conversation_id: conversacionId, limit: "100", after: despues, fields: "kapso(default)" });
+  return pagina("messages", { conversation_id: conversacionId, limit: "100", after: despues, fields: "kapso(*)" });
 }
 
 /** Un mensaje del historial de Kapso, con el mismo formato que el webhook. */
@@ -272,4 +304,53 @@ export function paraImportar(m: MensajeWebhook) {
     usuario: m.usuario,
     kapso_conversacion_id: m.kapsoConversacionId,
   };
+}
+
+// ---------------------------------------------------------------------
+// Archivos (audios, fotos): se pasan por el CRM para no exponer la llave
+// ---------------------------------------------------------------------
+/** Busca en Kapso un mensaje viejo (por su hora) para saber dónde está su archivo. */
+export async function buscarMediaEnKapso(conversacionId: string, wamid: string, enviadoAt: string): Promise<string | null> {
+  const t = new Date(enviadoAt).getTime();
+  const p = await pagina("messages", {
+    conversation_id: conversacionId,
+    since: new Date(t - 120_000).toISOString(),
+    until: new Date(t + 120_000).toISOString(),
+    limit: "100",
+    fields: "kapso(*)",
+  });
+  const m = p.data.find((x) => x.id === wamid);
+  if (!m) return null;
+  const k = obj(m.kapso);
+  const tipo = str(m.type) ?? "";
+  const id = str(obj(m[tipo]).id);
+  return str(k.media_url) ?? str(obj(k.media_data).url) ?? (id ? `${MEDIA_WA}${id}` : null);
+}
+
+/** Descarga el archivo (de Kapso o de WhatsApp). */
+export async function descargarMedia(ref: string): Promise<Response | null> {
+  let url = ref;
+  if (ref.startsWith(MEDIA_WA)) {
+    const id = encodeURIComponent(ref.slice(MEDIA_WA.length));
+    const r = await fetch(`${BASE}/${id}?phone_number_id=${encodeURIComponent(env("KAPSO_PHONE_NUMBER_ID"))}`, {
+      headers: { "X-API-Key": env("KAPSO_API_KEY") },
+      cache: "no-store",
+      signal: AbortSignal.timeout(20000),
+    });
+    if (!r.ok) return null;
+    const c = obj(await r.json().catch(() => null));
+    const destino = str(c.download_url);
+    if (!destino) return null;
+    url = destino;
+  } else if (!/^https:\/\//.test(ref)) {
+    return null;
+  }
+  // La llave solo se manda a Kapso, nunca a otro sitio.
+  const kapso = new URL(url).hostname.endsWith("kapso.ai");
+  const r = await fetch(url, {
+    headers: kapso && !url.includes("token=") ? { "X-API-Key": env("KAPSO_API_KEY") } : {},
+    cache: "no-store",
+    signal: AbortSignal.timeout(30000),
+  });
+  return r.ok ? r : null;
 }

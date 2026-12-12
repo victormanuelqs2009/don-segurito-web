@@ -5,7 +5,10 @@ import { requireAdmin } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { mensajeDeErrorDb } from "@/lib/errores";
 import {
+  LimiteKapso,
+  MEDIA_WA,
   conversacionesKapso,
+  enviarAudio,
   enviarFoto,
   enviarTexto,
   mensajeDeHistorial,
@@ -26,7 +29,12 @@ export async function enviarMensaje(conversacionId: string, formData: FormData):
   const texto = String(formData.get("texto") ?? "").trim();
   const foto = formData.get("foto");
   const hayFoto = foto instanceof File && foto.size > 0;
-  if (!texto && !hayFoto) return { ok: false, error: "Escribe un mensaje o elige una foto." };
+  const audio = formData.get("audio");
+  const hayAudio = audio instanceof File && audio.size > 0;
+  if (hayAudio && (!/^audio\/(ogg|mpeg)/.test(audio.type) || audio.size > MAX_FOTO)) {
+    return { ok: false, error: "La nota de voz es muy larga (máximo unos 5 minutos)." };
+  }
+  if (!texto && !hayFoto && !hayAudio) return { ok: false, error: "Escribe un mensaje o elige una foto." };
   if (texto.length > 4096) return { ok: false, error: "El mensaje es muy largo (máximo 4.096 letras)." };
   if (hayFoto && (!foto.type.startsWith("image/") || foto.size > MAX_FOTO)) return { ok: false, error: "La foto debe ser una imagen de menos de 4 MB." };
 
@@ -42,7 +50,11 @@ export async function enviarMensaje(conversacionId: string, formData: FormData):
     return { ok: false, error: "Pasaron más de 24 horas desde el último mensaje del cliente. Escríbele desde WhatsApp Business en el celular." };
   }
 
-  const r = hayFoto ? await enviarFoto(conv.telefono, foto, texto || undefined) : await enviarTexto(conv.telefono, texto);
+  const r = hayAudio
+    ? await enviarAudio(conv.telefono, audio)
+    : hayFoto
+      ? await enviarFoto(conv.telefono, foto, texto || undefined)
+      : await enviarTexto(conv.telefono, texto);
   if (!r.ok) return r;
 
   // Sin revalidar la página: el chat ya muestra el mensaje y Realtime avisa al resto.
@@ -51,8 +63,9 @@ export async function enviarMensaje(conversacionId: string, formData: FormData):
     p_wamid: r.wamid,
     p_direccion: "saliente",
     p_enviado_at: new Date().toISOString(),
-    p_tipo: hayFoto ? "image" : "text",
-    p_texto: hayFoto ? (texto ? `📷 Foto · ${texto}` : "📷 Foto") : texto,
+    p_tipo: hayAudio ? "audio" : hayFoto ? "image" : "text",
+    p_texto: hayAudio ? "🎤 Audio" : hayFoto ? (texto ? `📷 Foto · ${texto}` : "📷 Foto") : texto,
+    p_media_url: r.mediaId ? `${MEDIA_WA}${r.mediaId}` : null,
     p_estado: "enviado",
     p_origen: "crm",
     p_enviado_por: usuario.id,
@@ -114,6 +127,7 @@ export async function importarChat(conversacionId: string): Promise<{ ok: boolea
     await supabase.from("wa_conversaciones").update({ historial_at: new Date().toISOString() }).eq("id", conversacionId);
     return { ok: true, mensajes: n };
   } catch (e) {
+    if (e instanceof LimiteKapso) return { ok: false, error: "Kapso pidió una pausa. Vuelve a abrir el chat en un minuto." };
     return { ok: false, error: e instanceof Error ? e.message : "No se pudo traer el historial." };
   }
 }
@@ -152,6 +166,9 @@ export async function traerHistorial(): Promise<EstadoHistorial> {
     } while (despues);
   } catch (e) {
     revalidatePath("/whatsapp", "layout");
+    if (e instanceof LimiteKapso) {
+      return { ok: `Traje ${chats} chats (${mensajes} mensajes). Kapso pidió una pausa: espera un minuto y toca otra vez para seguir.`, faltan: true };
+    }
     return { error: e instanceof Error ? e.message : "No se pudo traer el historial.", faltan: true };
   }
   revalidatePath("/whatsapp", "layout");
