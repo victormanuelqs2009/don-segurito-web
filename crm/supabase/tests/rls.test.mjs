@@ -946,3 +946,31 @@ test("WhatsApp: un mensaje inválido en el historial no frena a los demás", asy
     assert.equal(n, 1);
   });
 });
+
+describe("WhatsApp: citas, asignación y etiquetas", () => {
+  test("se guarda el mensaje citado (webhook e historial)", async () => {
+    await as(ids.admin, async (c) => {
+      await c.query("select public.wa_registrar_mensaje(p_telefono => '3190000000', p_wamid => 'q1', p_direccion => 'entrante', p_enviado_at => now(), p_texto => 'Hola')");
+      await c.query("select public.wa_registrar_mensaje(p_telefono => '3190000000', p_wamid => 'q2', p_direccion => 'saliente', p_enviado_at => now(), p_texto => 'Respuesta', p_responde_a => 'q1')");
+      const msgs = [{ telefono: "3190000000", wamid: "q3", direccion: "entrante", enviado_at: "2026-12-01T10:00:00Z", texto: "Viejo", responde_a: "q2" }];
+      await c.query("select public.wa_importar_historial($1::jsonb)", [JSON.stringify(msgs)]);
+      const r = (await c.query("select wamid, responde_a from wa_mensajes where wamid in ('q2','q3') order by wamid")).rows;
+      assert.deepEqual(r.map((x) => x.responde_a), ["q1", "q2"]);
+    });
+  });
+
+  test("el admin asigna el chat y pone etiquetas; el técnico no", async () => {
+    await as(ids.admin, async (c) => {
+      const conv = (await c.query("select public.wa_registrar_mensaje(p_telefono => '3190000001', p_wamid => 'q9', p_direccion => 'entrante', p_enviado_at => now(), p_texto => 'Hola') id")).rows[0].id;
+      await c.query("update wa_conversaciones set asignado_a = $1, etiquetas = '{Cotización,Urgente}' where id = $2", [ids.admin, conv]);
+      const r = (await c.query("select asignado_a, etiquetas from wa_conversaciones where id = $1", [conv])).rows[0];
+      assert.equal(r.asignado_a, ids.admin);
+      assert.deepEqual(r.etiquetas, ["Cotización", "Urgente"]);
+      await assert.rejects(c.query("update wa_conversaciones set etiquetas = $1 where id = $2", [Array.from({ length: 11 }, (_, i) => `e${i}`), conv]));
+    });
+    await as(ids.tec1, async (c) => {
+      const r = await c.query("update wa_conversaciones set etiquetas = '{x}' returning id");
+      assert.equal(r.rowCount, 0, "el técnico no ve ni cambia chats");
+    });
+  });
+});

@@ -10,6 +10,9 @@ import { Chat } from "./chat";
 
 export const metadata: Metadata = { title: "Chat de WhatsApp" };
 
+/** Etiquetas que se ofrecen siempre (además de las que ya se usan). */
+const ETIQUETAS_BASE = ["Cotización", "Seguimiento", "Garantía", "Urgente", "Agendado", "No interesado"];
+
 type Conv = WaConversacion & {
   historial_at: string | null;
   clientes: { id: string; nombre: string; ordenes: { id: string; numero: number; etapa: Etapa; created_at: string }[] } | null;
@@ -21,7 +24,7 @@ export default async function ChatPage({ params }: PageProps<"/whatsapp/[id]">) 
   const { id } = await params;
   const supabase = await createClient();
 
-  const [{ data: conv }, { data: ultimos }] = await Promise.all([
+  const [{ data: conv }, { data: ultimos }, { data: equipo }, { data: usadas }] = await Promise.all([
     supabase
       .from("wa_conversaciones")
       .select("*, clientes(id, nombre, ordenes(id, numero, etapa, created_at)), campanas(nombre)")
@@ -29,11 +32,13 @@ export default async function ChatPage({ params }: PageProps<"/whatsapp/[id]">) 
       .maybeSingle<Conv>(),
     supabase
       .from("wa_mensajes")
-      .select("id, wamid, direccion, tipo, texto, media_url, estado, error, origen, enviado_at")
+      .select("id, wamid, direccion, tipo, texto, media_url, estado, error, origen, enviado_at, responde_a")
       .eq("conversacion_id", id)
       .order("enviado_at", { ascending: false })
       .limit(400)
       .returns<WaMensaje[]>(),
+    supabase.from("profiles").select("id, nombre").eq("rol", "admin").eq("activo", true).order("nombre"),
+    supabase.from("wa_conversaciones").select("etiquetas").neq("etiquetas", "{}").limit(500),
   ]);
   if (!conv) notFound();
 
@@ -68,6 +73,10 @@ export default async function ChatPage({ params }: PageProps<"/whatsapp/[id]">) 
       mensajes={mensajes}
       conectado={whatsappConfigurado()}
       traerHistorial={!conv.historial_at && whatsappConfigurado()}
+      asignadoA={conv.asignado_a}
+      etiquetas={conv.etiquetas ?? []}
+      equipo={(equipo ?? []).map((u) => ({ id: u.id as string, nombre: (u.nombre as string) || "Sin nombre" }))}
+      sugeridas={[...new Set([...ETIQUETAS_BASE, ...(usadas ?? []).flatMap((c) => (c.etiquetas as string[]) ?? [])])]}
     />
   );
 }

@@ -1,6 +1,8 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { headers } from "next/headers";
+import { generarPdfOrden } from "@/lib/pdf/generar-orden";
 import { requireAdmin } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { mensajeDeErrorDb } from "@/lib/errores";
@@ -9,6 +11,7 @@ import {
   MEDIA_WA,
   conversacionesKapso,
   enviarAudio,
+  enviarDocumento,
   enviarFoto,
   enviarTexto,
   mensajeDeHistorial,
@@ -27,6 +30,7 @@ export async function enviarMensaje(conversacionId: string, formData: FormData):
   if (!whatsappConfigurado()) return { ok: false, error: "WhatsApp aún no está conectado (faltan las llaves de Kapso en Vercel)." };
 
   const texto = String(formData.get("texto") ?? "").trim();
+  const responderA = String(formData.get("responder_a") ?? "").trim() || null;
   const foto = formData.get("foto");
   const hayFoto = foto instanceof File && foto.size > 0;
   const audio = formData.get("audio");
@@ -51,10 +55,10 @@ export async function enviarMensaje(conversacionId: string, formData: FormData):
   }
 
   const r = hayAudio
-    ? await enviarAudio(conv.telefono, audio)
+    ? await enviarAudio(conv.telefono, audio, responderA)
     : hayFoto
-      ? await enviarFoto(conv.telefono, foto, texto || undefined)
-      : await enviarTexto(conv.telefono, texto);
+      ? await enviarFoto(conv.telefono, foto, texto || undefined, responderA)
+      : await enviarTexto(conv.telefono, texto, responderA);
   if (!r.ok) return r;
 
   // Sin revalidar la página: el chat ya muestra el mensaje y Realtime avisa al resto.
@@ -66,6 +70,7 @@ export async function enviarMensaje(conversacionId: string, formData: FormData):
     p_tipo: hayAudio ? "audio" : hayFoto ? "image" : "text",
     p_texto: hayAudio ? "🎤 Audio" : hayFoto ? (texto ? `📷 Foto · ${texto}` : "📷 Foto") : texto,
     p_media_url: r.mediaId ? `${MEDIA_WA}${r.mediaId}` : null,
+    p_responde_a: responderA,
     p_estado: "enviado",
     p_origen: "crm",
     p_enviado_por: usuario.id,
@@ -179,4 +184,79 @@ export async function marcarLeido(conversacionId: string): Promise<void> {
   await requireAdmin();
   const supabase = await createClient();
   await supabase.from("wa_conversaciones").update({ no_leidos: 0 }).eq("id", conversacionId).gt("no_leidos", 0);
+}
+
+// ---------------------------------------------------------------------
+// Enviar el PDF de una orden (o el recibo de un abono) desde el CRM
+// ---------------------------------------------------------------------
+export type ResultadoPdf = { ok: true; chatId: string | null } | { ok: false; error: string; usarCelular?: boolean };
+
+export async function enviarPdfOrden(ordenId: string, pagoId: string | null, mensaje: string): Promise<ResultadoPdf> {
+  const usuario = await requireAdmin();
+  if (!whatsappConfigurado()) return { ok: false, error: "WhatsApp no está conectado.", usarCelular: true };
+  const supabase = await createClient();
+
+  const { data: orden } = await supabase
+    .from("ordenes")
+    .select("clientes(telefono_whatsapp)")
+    .eq("id", ordenId)
+    .maybeSingle<{ clientes: { telefono_whatsapp: string | null } | null }>();
+  const telefono = orden?.clientes?.telefono_whatsapp?.replace(/\D/g, "") ?? "";
+  if (!telefono) return { ok: false, error: "El cliente no tiene WhatsApp.", usarCelular: true };
+
+  // Solo se puede escribir desde el CRM si el cliente escribió en las últimas 24 horas.
+  const { data: conv } = await supabase
+    .from("wa_conversaciones")
+    .select("id, ultimo_entrante_at")
+    .eq("telefono", telefono)
+    .maybeSingle<{ id: string; ultimo_entrante_at: string | null }>();
+  if (!ventanaAbierta(conv?.ultimo_entrante_at ?? null)) {
+    return { ok: false, error: "El cliente no ha escrito en las últimas 24 horas.", usarCelular: true };
+  }
+
+  const h = await headers();
+  const origen = `${h.get("x-forwarded-proto") ?? "https"}://${h.get("x-forwarded-host") ?? h.get("host")}`;
+  const pdf = await generarPdfOrden(ordenId, pagoId, origen);
+  if ("error" in pdf) return { ok: false, error: pdf.error };
+
+  const pie = mensaje.trim().slice(0, 1000);
+  const r = await enviarDocumento(telefono, pdf.pdf, pdf.nombre, pie || undefined);
+  if (!r.ok) return { ok: false, error: r.error, usarCelular: true };
+
+  const { data: chatId, error } = await supabase.rpc("wa_registrar_mensaje", {
+    p_telefono: telefono,
+    p_wamid: r.wamid,
+    p_direccion: "saliente",
+    p_enviado_at: new Date().toISOString(),
+    p_tipo: "document",
+    p_texto: [`📄 ${pdf.nombre}`, pie].filter(Boolean).join(" · "),
+    p_media_url: r.mediaId ? `${MEDIA_WA}${r.mediaId}` : null,
+    p_estado: "enviado",
+    p_origen: "crm",
+    p_enviado_por: usuario.id,
+  });
+  if (error) console.error("[whatsapp] PDF enviado pero no guardado", mensajeDeErrorDb(error));
+  return { ok: true, chatId: (chatId as string | null) ?? conv?.id ?? null };
+}
+
+// ---------------------------------------------------------------------
+// Equipo: quién atiende el chat y etiquetas
+// ---------------------------------------------------------------------
+export async function asignarChat(conversacionId: string, perfilId: string | null): Promise<{ error?: string }> {
+  await requireAdmin();
+  const supabase = await createClient();
+  const { error } = await supabase.from("wa_conversaciones").update({ asignado_a: perfilId }).eq("id", conversacionId);
+  if (error) return { error: mensajeDeErrorDb(error) };
+  revalidatePath("/whatsapp", "layout");
+  return {};
+}
+
+export async function ponerEtiquetas(conversacionId: string, etiquetas: string[]): Promise<{ error?: string }> {
+  await requireAdmin();
+  const limpias = [...new Set(etiquetas.map((e) => e.replace(/\s+/g, " ").trim().slice(0, 30)).filter(Boolean))].slice(0, 10);
+  const supabase = await createClient();
+  const { error } = await supabase.from("wa_conversaciones").update({ etiquetas: limpias }).eq("id", conversacionId);
+  if (error) return { error: mensajeDeErrorDb(error) };
+  revalidatePath("/whatsapp", "layout");
+  return {};
 }

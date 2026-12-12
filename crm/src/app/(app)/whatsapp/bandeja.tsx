@@ -21,7 +21,18 @@ export interface ChatLista {
   cliente_id: string | null;
   clienteNombre: string | null;
   campana: string | null;
+  asignado_a: string | null;
+  etiquetas: string[];
+  asignadoNombre?: string | null;
 }
+
+type Filtro = "todos" | "sin_leer" | "mios" | "sin_asignar";
+const FILTROS: { valor: Filtro; nombre: string }[] = [
+  { valor: "todos", nombre: "Todos" },
+  { valor: "sin_leer", nombre: "Sin leer" },
+  { valor: "mios", nombre: "Míos" },
+  { valor: "sin_asignar", nombre: "Sin asignar" },
+];
 
 function cuando(iso: string | null) {
   if (!iso) return "";
@@ -46,11 +57,13 @@ function TraerHistorial() {
 }
 
 export function Bandeja({
+  yo,
   chats,
   conectado,
   puedeTraer,
   children,
 }: {
+  yo: string;
   chats: ChatLista[];
   conectado: boolean;
   puedeTraer: boolean;
@@ -59,18 +72,27 @@ export function Bandeja({
   const path = usePathname();
   const activo = path.startsWith("/whatsapp/") ? path.split("/")[2] : null;
   const [q, setQ] = useState("");
+  const [filtro, setFiltro] = useState<Filtro>("todos");
+  const [etiqueta, setEtiqueta] = useState<string | null>(null);
+  const etiquetas = useMemo(() => [...new Set(chats.flatMap((c) => c.etiquetas ?? []))].sort(), [chats]);
 
   const visibles = useMemo(() => {
     const t = q.trim().toLowerCase();
-    if (!t) return chats;
     const d = t.replace(/\D/g, "");
-    return chats.filter(
-      (c) =>
+    return chats.filter((c) => {
+      if (filtro === "sin_leer" && c.no_leidos === 0) return false;
+      if (filtro === "mios" && c.asignado_a !== yo) return false;
+      if (filtro === "sin_asignar" && c.asignado_a) return false;
+      if (etiqueta && !(c.etiquetas ?? []).includes(etiqueta)) return false;
+      if (!t) return true;
+      return (
         nombreChat(c).toLowerCase().includes(t) ||
         (c.usuario ?? "").toLowerCase().includes(t) ||
-        (d.length >= 3 && (c.telefono ?? "").includes(d)),
-    );
-  }, [chats, q]);
+        (c.etiquetas ?? []).some((e) => e.toLowerCase().includes(t)) ||
+        (d.length >= 3 && (c.telefono ?? "").includes(d))
+      );
+    });
+  }, [chats, q, filtro, etiqueta, yo]);
   const sinLeer = chats.filter((c) => c.no_leidos > 0).length;
 
   return (
@@ -98,6 +120,30 @@ export function Bandeja({
               aria-label="Buscar chat"
               className="block min-h-10 w-full rounded-full bg-gray-100 pr-3 pl-9 text-[15px] text-gray-900 outline-none placeholder:text-gray-500 focus:bg-white focus:ring-2 focus:ring-[#1fae53]/30"
             />
+          </div>
+          <div className="-mx-4 mt-2.5 flex gap-1.5 overflow-x-auto px-4 pb-0.5 text-xs">
+            {FILTROS.map((f) => (
+              <button
+                key={f.valor}
+                type="button"
+                onClick={() => setFiltro(f.valor)}
+                aria-pressed={filtro === f.valor}
+                className={`shrink-0 rounded-full px-3 py-1.5 font-semibold ${filtro === f.valor ? "bg-[#d9fdd3] text-[#0b6b2f]" : "bg-gray-100 text-gray-600 hover:bg-gray-200"}`}
+              >
+                {f.nombre}
+              </button>
+            ))}
+            {etiquetas.map((e) => (
+              <button
+                key={e}
+                type="button"
+                onClick={() => setEtiqueta(etiqueta === e ? null : e)}
+                aria-pressed={etiqueta === e}
+                className={`shrink-0 rounded-full px-3 py-1.5 font-semibold ${etiqueta === e ? "bg-amber-200 text-amber-950" : "bg-amber-50 text-amber-800 hover:bg-amber-100"}`}
+              >
+                {e}
+              </button>
+            ))}
           </div>
         </div>
 
@@ -137,7 +183,17 @@ export function Bandeja({
                         </span>
                       )}
                     </div>
-                    {c.campana && <p className="mt-0.5 truncate text-[11px] font-semibold text-marca">{c.campana}</p>}
+                    {(c.campana || c.asignadoNombre || (c.etiquetas ?? []).length > 0) && (
+                      <p className="mt-0.5 flex gap-1.5 truncate text-[11px] font-semibold">
+                        {c.asignadoNombre && <span className="text-gray-600">👤 {c.asignadoNombre.split(" ")[0]}</span>}
+                        {(c.etiquetas ?? []).slice(0, 3).map((e) => (
+                          <span key={e} className="rounded bg-amber-100 px-1.5 text-amber-900">
+                            {e}
+                          </span>
+                        ))}
+                        {c.campana && <span className="truncate text-marca">{c.campana}</span>}
+                      </p>
+                    )}
                   </div>
                 </Link>
               </li>
@@ -145,7 +201,7 @@ export function Bandeja({
           })}
           {visibles.length === 0 && (
             <li className="px-4 py-10 text-center text-sm text-gray-500">
-              {q ? "No hay chats que coincidan." : "Aún no hay chats. Cuando un cliente escriba, aparece aquí."}
+              {q || filtro !== "todos" || etiqueta ? "No hay chats que coincidan." : "Aún no hay chats. Cuando un cliente escriba, aparece aquí."}
             </li>
           )}
         </ul>

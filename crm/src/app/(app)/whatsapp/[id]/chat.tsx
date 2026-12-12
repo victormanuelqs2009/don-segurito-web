@@ -11,7 +11,7 @@ import { horasRestantes, ventanaAbierta } from "@/lib/whatsapp-formato";
 import type { EstadoWa, WaMensaje } from "@/lib/tipos";
 import { Avatar } from "@/components/ui";
 import { Icono } from "@/components/icono";
-import { enviarMensaje, importarChat, marcarLeido } from "../actions";
+import { asignarChat, enviarMensaje, importarChat, marcarLeido, ponerEtiquetas } from "../actions";
 
 type Props = {
   id: string;
@@ -28,6 +28,10 @@ type Props = {
   mensajes: WaMensaje[];
   conectado: boolean;
   traerHistorial: boolean;
+  asignadoA: string | null;
+  etiquetas: string[];
+  equipo: { id: string; nombre: string }[];
+  sugeridas: string[];
 };
 
 /** Mensaje que se acaba de mandar y todavía no confirma la base de datos. */
@@ -39,7 +43,43 @@ const TIPOS_FOTO = new Set(["image", "sticker"]);
 const TIPOS_AUDIO = new Set(["audio", "voice"]);
 const TIPOS_ARCHIVO = new Set(["video", "document"]);
 
-function Burbuja({ m, foto, audio }: { m: WaMensaje; foto?: string; audio?: string }) {
+/** Texto corto de un mensaje para mostrarlo citado. */
+function resumen(m: WaMensaje): string {
+  return (m.texto ?? "").replace(/\s+/g, " ").slice(0, 140) || "Mensaje";
+}
+
+function Cita({ m, nombre, onQuitar }: { m: WaMensaje; nombre: string; onQuitar?: () => void }) {
+  const mio = m.direccion === "saliente";
+  return (
+    <div className={`flex items-start gap-2 rounded-md border-l-4 bg-black/5 px-2 py-1 text-[13px] ${mio ? "border-[#1fae53]" : "border-sky-500"}`}>
+      <div className="min-w-0 flex-1">
+        <p className={`text-xs font-bold ${mio ? "text-[#168a42]" : "text-sky-700"}`}>{mio ? "Tú" : nombre}</p>
+        <p className="line-clamp-2 break-words text-gray-600">{resumen(m)}</p>
+      </div>
+      {onQuitar && (
+        <button type="button" onClick={onQuitar} aria-label="No responder citando" className="-mr-1 grid h-7 w-7 shrink-0 place-items-center rounded-full text-gray-500 hover:bg-black/10">
+          ✕
+        </button>
+      )}
+    </div>
+  );
+}
+
+function Burbuja({
+  m,
+  foto,
+  audio,
+  citado,
+  nombre,
+  onResponder,
+}: {
+  m: WaMensaje;
+  foto?: string;
+  audio?: string;
+  citado?: WaMensaje;
+  nombre: string;
+  onResponder?: () => void;
+}) {
   const [sinArchivo, setSinArchivo] = useState(false);
   const sale = m.direccion === "saliente";
   const local = "local" in m;
@@ -55,12 +95,18 @@ function Burbuja({ m, foto, audio }: { m: WaMensaje; foto?: string; audio?: stri
       : m.texto;
   const delCelular = sale && m.origen && /business|smb|echo|^app$/i.test(m.origen);
   return (
-    <div className={`flex ${sale ? "justify-end" : "justify-start"}`}>
+    <div className={`group flex items-center gap-1 ${sale ? "flex-row-reverse" : ""}`}>
       <div
         className={`relative max-w-[82%] rounded-lg px-2.5 pt-1.5 pb-1 text-[15px] leading-snug text-gray-900 shadow-[0_1px_0.5px_rgb(11_20_26/0.13)] sm:max-w-[65%] ${
           sale ? "rounded-tr-none bg-[#d9fdd3]" : "rounded-tl-none bg-white"
         } ${m.estado === "fallido" ? "ring-1 ring-rose-300" : ""} ${srcAudio ? "min-w-[260px]" : ""}`}
       >
+        {citado && (
+          <div className="-mx-1 mb-1">
+            <Cita m={citado} nombre={nombre} />
+          </div>
+        )}
+        {m.responde_a && !citado && <p className="mb-1 text-xs text-gray-500 italic">↩ Respondiendo un mensaje anterior</p>}
         {srcFoto && (
           <a href={srcFoto} target="_blank" rel="noopener noreferrer" className="-mx-1 mb-1 block overflow-hidden rounded-md">
             {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -103,6 +149,17 @@ function Burbuja({ m, foto, audio }: { m: WaMensaje; foto?: string; audio?: stri
         </span>
         {m.estado === "fallido" && m.error && <p className="clear-both pt-1 text-xs text-rose-700">No se entregó: {m.error}</p>}
       </div>
+      {onResponder && (
+        <button
+          type="button"
+          onClick={onResponder}
+          aria-label="Responder citando"
+          title="Responder"
+          className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-white/80 text-gray-500 opacity-0 shadow-sm transition group-hover:opacity-100 hover:text-gray-800 focus:opacity-100 [@media(hover:none)]:opacity-70"
+        >
+          <span aria-hidden className="text-base leading-none">↩</span>
+        </button>
+      )}
     </div>
   );
 }
@@ -122,6 +179,7 @@ export function Chat(p: Props) {
   const [trayendo, setTrayendo] = useState(p.traerHistorial);
   const [ahora, setAhora] = useState(() => Date.now());
   const [hayTexto, setHayTexto] = useState(false);
+  const [respondiendo, setRespondiendo] = useState<WaMensaje | null>(null);
   const grabacion = useRef<Grabacion | null>(null);
   const [grabando, setGrabando] = useState<number | null>(null); // segundos
   const [preparando, setPreparando] = useState(false);
@@ -137,6 +195,8 @@ export function Chat(p: Props) {
     }
     return [...porWamid.values()].sort((a, b) => a.enviado_at.localeCompare(b.enviado_at));
   }, [p.mensajes, nuevos, pendientes]);
+
+  const porWamid = useMemo(() => new Map(mensajes.map((m) => [m.wamid, m])), [mensajes]);
 
   // Mensajes en vivo de este chat.
   useEffect(() => {
@@ -204,6 +264,8 @@ export function Chat(p: Props) {
     setError(null);
 
     const tmp = `local-${Date.now()}`;
+    const cita = respondiendo?.wamid.startsWith("local-") ? null : (respondiendo?.wamid ?? null);
+    setRespondiendo(null);
     const vista = nota ? undefined : foto?.url;
     setPendientes((prev) => [
       ...prev,
@@ -221,6 +283,7 @@ export function Chat(p: Props) {
         enviado_at: new Date().toISOString(),
         foto: vista,
         audio: nota ? URL.createObjectURL(nota) : undefined,
+        responde_a: cita,
       },
     ]);
     // Se limpia al instante: escribir el siguiente no espera a WhatsApp.
@@ -237,6 +300,7 @@ export function Chat(p: Props) {
     datos.set("texto", cuerpo);
     if (archivo) datos.set("foto", await comprimirImagen(archivo));
     if (nota) datos.set("audio", nota);
+    if (cita) datos.set("responder_a", cita);
     const r = await enviarMensaje(p.id, datos);
     setPendientes((prev) =>
       prev.map((m) =>
@@ -331,6 +395,8 @@ export function Chat(p: Props) {
         )}
       </header>
 
+      <PanelEquipo id={p.id} asignadoA={p.asignadoA} etiquetas={p.etiquetas} equipo={p.equipo} sugeridas={p.sugeridas} />
+
       {(p.ordenes.length > 0 || p.anuncio) && (
         <div className="flex shrink-0 gap-1.5 overflow-x-auto border-b border-gray-200 bg-white/90 px-3 py-1.5 text-xs">
           {p.anuncio && <span className="shrink-0 rounded-full bg-marca-claro px-2.5 py-1 font-semibold text-marca">Anuncio: {p.anuncio}</span>}
@@ -374,7 +440,21 @@ export function Chat(p: Props) {
                     </span>
                   </p>
                 )}
-                <Burbuja m={m} foto={(m as Pendiente).foto} audio={(m as Pendiente).audio} />
+                <Burbuja
+                  m={m}
+                  foto={(m as Pendiente).foto}
+                  audio={(m as Pendiente).audio}
+                  citado={m.responde_a ? porWamid.get(m.responde_a) : undefined}
+                  nombre={p.nombre}
+                  onResponder={
+                    puedeEscribir && !m.wamid.startsWith("local-")
+                      ? () => {
+                          setRespondiendo(m);
+                          texto.current?.focus();
+                        }
+                      : undefined
+                  }
+                />
               </li>
             );
           })}
@@ -402,6 +482,11 @@ export function Chat(p: Props) {
           <form ref={form} onSubmit={enviar}>
             {quedan < 3 && (
               <p className="mb-1.5 px-1 text-xs font-medium text-amber-800">Quedan menos de {quedan + 1} h para responder desde aquí.</p>
+            )}
+            {respondiendo && (
+              <div className="mb-2 rounded-lg bg-white p-1.5">
+                <Cita m={respondiendo} nombre={p.nombre} onQuitar={() => setRespondiendo(null)} />
+              </div>
             )}
             {foto && (
               <div className="mb-2 flex items-center gap-2 rounded-lg bg-white p-1.5 pr-3 text-sm text-gray-700">
@@ -504,6 +589,87 @@ export function Chat(p: Props) {
           </form>
         )}
       </div>
+    </div>
+  );
+}
+
+/** Quién atiende el chat y sus etiquetas (se guarda al instante). */
+function PanelEquipo(p: { id: string; asignadoA: string | null; etiquetas: string[]; equipo: { id: string; nombre: string }[]; sugeridas: string[] }) {
+  const [asignado, setAsignado] = useState(p.asignadoA ?? "");
+  const [etiquetas, setEtiquetas] = useState(p.etiquetas);
+  const [nueva, setNueva] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  async function guardarEtiquetas(lista: string[]) {
+    const antes = etiquetas;
+    setEtiquetas(lista);
+    const r = await ponerEtiquetas(p.id, lista);
+    if (r.error) {
+      setEtiquetas(antes);
+      setError(r.error);
+    }
+  }
+
+  return (
+    <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-gray-200 bg-white px-3 py-1.5 text-xs">
+      <label className="flex items-center gap-1 font-semibold text-gray-600">
+        Atiende:
+        <select
+          value={asignado}
+          onChange={async (e) => {
+            const antes = asignado;
+            setAsignado(e.target.value);
+            const r = await asignarChat(p.id, e.target.value || null);
+            if (r.error) {
+              setAsignado(antes);
+              setError(r.error);
+            }
+          }}
+          className="min-h-8 rounded-full border border-gray-300 bg-white px-2 text-xs font-semibold text-gray-800"
+        >
+          <option value="">Nadie</option>
+          {p.equipo.map((u) => (
+            <option key={u.id} value={u.id}>
+              {u.nombre}
+            </option>
+          ))}
+        </select>
+      </label>
+      {etiquetas.map((e) => (
+        <span key={e} className="inline-flex items-center gap-1 rounded-full bg-amber-100 py-0.5 pr-1 pl-2.5 font-semibold text-amber-900">
+          {e}
+          <button type="button" aria-label={`Quitar etiqueta ${e}`} onClick={() => void guardarEtiquetas(etiquetas.filter((x) => x !== e))} className="grid h-5 w-5 place-items-center rounded-full hover:bg-amber-200">
+            ✕
+          </button>
+        </span>
+      ))}
+      {etiquetas.length < 10 && (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            const t = nueva.trim();
+            setNueva("");
+            if (t && !etiquetas.includes(t)) void guardarEtiquetas([...etiquetas, t]);
+          }}
+        >
+          <input
+            value={nueva}
+            onChange={(e) => setNueva(e.target.value)}
+            list={`etiquetas-${p.id}`}
+            maxLength={30}
+            placeholder="+ Etiqueta"
+            aria-label="Agregar etiqueta"
+            enterKeyHint="done"
+            className="min-h-8 w-28 rounded-full border border-dashed border-gray-300 bg-white px-2.5 text-xs outline-none focus:border-marca"
+          />
+          <datalist id={`etiquetas-${p.id}`}>
+            {p.sugeridas.filter((s) => !etiquetas.includes(s)).map((s) => (
+              <option key={s} value={s} />
+            ))}
+          </datalist>
+        </form>
+      )}
+      {error && <span className="text-rose-700">{error}</span>}
     </div>
   );
 }

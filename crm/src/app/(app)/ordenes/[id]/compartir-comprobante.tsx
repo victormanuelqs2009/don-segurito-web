@@ -1,6 +1,8 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
+import { enviarPdfOrden } from "../../whatsapp/actions";
 import { enlaceWhatsApp } from "@/lib/formato";
 import { claseBotonSecundario } from "@/components/ui";
 import { Icono } from "@/components/icono";
@@ -8,6 +10,9 @@ import { Icono } from "@/components/icono";
 /**
  * Botones de un PDF (orden de servicio, recibo de abono o comprobante):
  * descargarlo y enviarlo por WhatsApp.
+ *
+ * Con "directo" (admin y WhatsApp conectado) se envía desde el CRM sin salir
+ * de la app. Si el cliente no ha escrito en 24 horas, se usa el celular.
  *
  * Nunca abre el PDF en otra pestaña: en la app de Android eso abría una
  * segunda ventana de la app. Se descarga como archivo y el celular lo abre
@@ -19,7 +24,9 @@ export function BotonesPDF({
   telefono,
   mensaje,
   compacto,
+  directo,
 }: {
+  directo?: { ordenId: string; pagoId?: string };
   url: string;
   archivo: string;
   telefono: string;
@@ -28,6 +35,7 @@ export function BotonesPDF({
 }) {
   const [estado, setEstado] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState(false);
+  const [chat, setChat] = useState<string | null>(null);
 
   async function obtener() {
     const r = await fetch(url, { cache: "no-store" });
@@ -61,20 +69,36 @@ export function BotonesPDF({
 
   async function enviar() {
     setOcupado(true);
-    setEstado("Preparando PDF…");
+    setChat(null);
+    setEstado(directo ? "Enviando por WhatsApp…" : "Preparando PDF…");
+    let aviso: string | null = null;
+    if (directo) {
+      const r = await enviarPdfOrden(directo.ordenId, directo.pagoId ?? null, mensaje);
+      if (r.ok) {
+        setOcupado(false);
+        setChat(r.chatId);
+        return setEstado("✓ Enviado por WhatsApp.");
+      }
+      if (!r.usarCelular) {
+        setOcupado(false);
+        return setEstado(r.error);
+      }
+      aviso = `${r.error} Envíalo desde tu WhatsApp:`;
+      setEstado(aviso);
+    }
     try {
       const f = await obtener();
       if (navigator.canShare?.({ files: [f] })) {
         await navigator.share({ files: [f], text: mensaje });
-        setEstado(null);
+        setEstado(aviso);
         return;
       }
       // Sin "compartir archivo" (computador): se descarga y se abre WhatsApp.
       guardar(f);
       window.open(enlaceWhatsApp(telefono, mensaje), "_blank", "noopener");
-      setEstado("Se descargó el PDF: adjúntalo en el chat de WhatsApp que se abrió.");
+      setEstado(`${aviso ? `${aviso} ` : ""}Se descargó el PDF: adjúntalo en el chat de WhatsApp que se abrió.`);
     } catch (e) {
-      if (e instanceof DOMException && e.name === "AbortError") return setEstado(null);
+      if (e instanceof DOMException && e.name === "AbortError") return setEstado(aviso);
       setEstado(e instanceof Error ? e.message : "No se pudo compartir");
     } finally {
       setOcupado(false);
@@ -91,6 +115,7 @@ export function BotonesPDF({
           <Icono nombre="compartir" className="h-5 w-5" />
         </button>
         {estado && <span className="sr-only" aria-live="polite">{estado}</span>}
+        {estado?.startsWith("✓") && <span className="text-xs font-semibold text-emerald-700">Enviado</span>}
       </span>
     );
   }
@@ -112,7 +137,16 @@ export function BotonesPDF({
           <span className="hidden min-[380px]:inline">por WhatsApp</span>
         </button>
       </div>
-      {estado && <p className="text-sm text-gray-600" aria-live="polite">{estado}</p>}
+      {estado && (
+        <p className="text-sm text-gray-600" aria-live="polite">
+          {estado}{" "}
+          {chat && (
+            <Link href={`/whatsapp/${chat}`} className="font-semibold text-marca underline">
+              Ver chat
+            </Link>
+          )}
+        </p>
+      )}
     </div>
   );
 }
