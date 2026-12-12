@@ -43,7 +43,7 @@ export function FormTecnico({ tecnico, usuarios }: { tecnico?: TecnicoAdmin; usu
         </div>
         <div>
           <Etiqueta htmlFor={`tcc-${s}`} opcional>
-            Cédula (sale en la orden de servicio)
+            Cédula
           </Etiqueta>
           <input id={`tcc-${s}`} name="cedula" inputMode="numeric" defaultValue={tecnico?.cedula ?? ""} className={claseInput} />
         </div>

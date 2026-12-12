@@ -39,7 +39,6 @@ export type DatosOrdenServicio = {
 
 const AZUL = "#1f6fd1";
 const TINTA = "#0c1f3d";
-const NARANJA = "#ef7a1a";
 const GRIS = "#6b7280";
 const LINEA = "#e5e7eb";
 
@@ -72,6 +71,8 @@ const s = StyleSheet.create({
   cuentaTit: { fontSize: 8, color: "#b45309", fontFamily: "Helvetica-Bold", textTransform: "uppercase", marginBottom: 4 },
   totales: { width: 200 },
   tFila: { flexDirection: "row", justifyContent: "space-between", paddingVertical: 4 },
+  abonado: { flexDirection: "row", justifyContent: "space-between", marginTop: 4, paddingVertical: 6, paddingHorizontal: 8, backgroundColor: "#e7f6f1", borderRadius: 4 },
+  abonadoTxt: { color: "#0b7a5f", fontFamily: "Helvetica-Bold" },
   saldo: { flexDirection: "row", justifyContent: "space-between", marginTop: 4, padding: 8, backgroundColor: AZUL, borderRadius: 4 },
   saldoTxt: { color: "white", fontSize: 12, fontFamily: "Helvetica-Bold" },
   condiciones: { marginTop: 12, padding: 9, borderWidth: 0.75, borderColor: LINEA, borderRadius: 4, color: "#4b5563", fontSize: 8.5, lineHeight: 1.4 },
@@ -111,15 +112,21 @@ export function OrdenServicioPDF({ d }: { d: DatosOrdenServicio }) {
           <View style={s.caja}>
             <Text style={s.cajaTit}>Orden de servicio</Text>
             <Text style={s.cajaNum}>N.º {o.numero}</Text>
+            <Text style={{ fontSize: 8, color: GRIS, marginTop: 2 }}>{formatoFechaCorta(d.recibo?.created_at ?? d.generado.toISOString())}</Text>
           </View>
         </View>
 
-        <View style={s.banda}>
-          <Text style={s.bandaTxt}>
-            {d.recibo ? `Abono recibido: ${formatoCOP(d.recibo.valor)}${d.recibo.metodo === "otro" ? "" : ` (${nombreMetodo(d.recibo.metodo)})`}` : "Reparación aprobada por el cliente"}
-          </Text>
-          <Text style={s.bandaSub}>Fecha: {formatoFechaHora(d.recibo?.created_at ?? d.generado.toISOString())}</Text>
-        </View>
+        {d.recibo ? (
+          <View style={s.banda}>
+            <Text style={s.bandaTxt}>
+              Abono recibido: {formatoCOP(d.recibo.valor)}
+              {d.recibo.metodo === "otro" ? "" : ` (${nombreMetodo(d.recibo.metodo)})`}
+            </Text>
+            <Text style={s.bandaSub}>{formatoFechaHora(d.recibo.created_at)}</Text>
+          </View>
+        ) : (
+          <View style={{ height: 4 }} />
+        )}
 
         <View style={s.dos}>
           <View style={s.panel}>
@@ -132,7 +139,6 @@ export function OrdenServicioPDF({ d }: { d: DatosOrdenServicio }) {
           <View style={s.panel}>
             <Text style={s.etiqueta}>Técnico responsable</Text>
             <Text style={s.fuerte}>{d.tecnico?.nombre ?? "Por asignar"}</Text>
-            <Text>C.C. {d.tecnico?.cedula || "________________"}</Text>
             {d.tecnico?.telefono && <Text>Tel. {formatoTelefono(d.tecnico.telefono)}</Text>}
             {o.fecha_revision && <Text>Revisión: {formatoFechaHora(o.fecha_revision)}</Text>}
           </View>
@@ -140,19 +146,11 @@ export function OrdenServicioPDF({ d }: { d: DatosOrdenServicio }) {
 
         <View style={s.equipo}>
           <Text style={s.etiqueta}>Equipo</Text>
-          <Text>
-            <Text style={s.fuerte}>{EQUIPOS[o.tipo_equipo]}</Text> · {o.equipo_o_problema}
-          </Text>
+          <Text style={s.fuerte}>{EQUIPOS[o.tipo_equipo]}</Text>
           {o.diagnostico && (
             <Text style={{ marginTop: 5 }}>
               <Text style={s.fuerte}>Diagnóstico: </Text>
               {o.diagnostico}
-            </Text>
-          )}
-          {o.descripcion_trabajo && (
-            <Text style={{ marginTop: 3 }}>
-              <Text style={s.fuerte}>Trabajo a realizar: </Text>
-              {o.descripcion_trabajo}
             </Text>
           )}
         </View>
@@ -185,11 +183,6 @@ export function OrdenServicioPDF({ d }: { d: DatosOrdenServicio }) {
               <Text style={[s.col1, { color: GRIS }]}>Valor de la reparación por definir</Text>
             </View>
           )}
-          <View style={s.fila}>
-            <Text style={[s.col1, { color: GRIS }]}>Revisión / diagnóstico (no se cobra al aprobar la reparación)</Text>
-            <Text style={s.colN}>1</Text>
-            <Text style={s.colV}>{formatoCOP(0)}</Text>
-          </View>
         </View>
 
         <View style={s.resumen} wrap={false}>
@@ -203,8 +196,6 @@ export function OrdenServicioPDF({ d }: { d: DatosOrdenServicio }) {
                 </Text>
                 <Text style={[s.fuerte, { fontSize: 13, color: TINTA, marginTop: 2 }]}>{n.cuenta_numero}</Text>
                 {n.cuenta_titular && <Text style={{ marginTop: 2 }}>Titular: {n.cuenta_titular}</Text>}
-                {n.cuenta_documento && <Text>CC / NIT: {n.cuenta_documento}</Text>}
-                <Text style={{ marginTop: 4, color: "#92400e", fontSize: 8 }}>Envía la captura de la transferencia por WhatsApp al {formatoTelefono(n.telefono_whatsapp)}.</Text>
               </>
             ) : (
               <Text>Pregunta por WhatsApp al {formatoTelefono(n.telefono_whatsapp)} los datos para transferir.</Text>
@@ -215,23 +206,28 @@ export function OrdenServicioPDF({ d }: { d: DatosOrdenServicio }) {
               <Text>Valor total</Text>
               <Text style={s.fuerte}>{formatoCOP(d.total)}</Text>
             </View>
-            {d.abonos.map((a, i) => (
-              <View key={i} style={s.tFila}>
-                <Text style={{ fontSize: 8.5 }}>
-                  Abono {formatoFechaCorta(a.created_at)}{a.metodo === "otro" ? "" : ` · ${nombreMetodo(a.metodo)}`}
+            {d.abonos.length > 1 &&
+              d.abonos.map((a, i) => (
+                <View key={i} style={s.tFila}>
+                  <Text style={{ fontSize: 8.5, color: GRIS }}>
+                    Abono {formatoFechaCorta(a.created_at)}
+                    {a.metodo === "otro" ? "" : ` · ${nombreMetodo(a.metodo)}`}
+                  </Text>
+                  <Text style={{ fontSize: 8.5, color: GRIS }}>{formatoCOP(a.valor)}</Text>
+                </View>
+              ))}
+            {d.abonos.length > 0 && (
+              <View style={s.abonado}>
+                <Text style={s.abonadoTxt}>
+                  {d.abonos.length > 1 ? "Total abonado" : `Abonado (${formatoFechaCorta(d.abonos[0].created_at)})`}
                 </Text>
-                <Text style={[s.fuerte, { color: NARANJA }]}>- {formatoCOP(a.valor)}</Text>
+                <Text style={s.abonadoTxt}>{formatoCOP(abono)}</Text>
               </View>
-            ))}
-            <View style={[s.tFila, { borderBottomWidth: 0.5, borderBottomColor: LINEA }]}>
-              <Text>Total abonado</Text>
-              <Text style={[s.fuerte, { color: NARANJA }]}>- {formatoCOP(abono)}</Text>
-            </View>
+            )}
             <View style={s.saldo}>
               <Text style={s.saldoTxt}>Saldo</Text>
               <Text style={s.saldoTxt}>{formatoCOP(saldo)}</Text>
             </View>
-            <Text style={{ marginTop: 4, fontSize: 8, color: GRIS, textAlign: "right" }}>El saldo se paga al entregar el equipo reparado.</Text>
           </View>
         </View>
 
@@ -249,13 +245,10 @@ export function OrdenServicioPDF({ d }: { d: DatosOrdenServicio }) {
           </View>
           <View style={s.firma}>
             <Text style={s.fuerte}>{d.tecnico?.nombre ?? "Técnico"}</Text>
-            <Text style={{ color: GRIS }}>Técnico · C.C. {d.tecnico?.cedula || "____________"}</Text>
+            <Text style={{ color: GRIS }}>Técnico</Text>
           </View>
         </View>
 
-        <Text style={s.pie} fixed>
-          Orden de servicio N.º {o.numero} · {n.nombre}. No es factura electrónica. Generada el {formatoFechaHora(d.generado.toISOString())}.
-        </Text>
       </Page>
     </Document>
   );
