@@ -269,24 +269,22 @@ export default async function OrdenPage({ params, searchParams }: PageProps<"/or
 
           {cliente && (
             <div className="mt-5 space-y-4 border-t border-gray-100 pt-4">
-              {(huboReparacion || pagos.length > 0) && (
-                <div>
-                  <p className="mb-2 text-sm font-bold text-gray-900">Orden de servicio</p>
-                  <BotonesPDF
-                    url={`/ordenes/${orden.id}/orden-servicio`}
-                    archivo={`orden-servicio-${orden.numero}-don-segurito.pdf`}
-                    telefono={cliente.telefono_whatsapp}
-                    mensaje={`Hola ${nombreCorto}, te compartimos la orden de servicio N.º ${orden.numero} de Don Segurito por ${formatoCOP(total)}, con los abonos, el saldo y la cuenta para transferir.`}
-                  />
-                </div>
-              )}
               <div>
-                <p className="mb-2 text-sm font-bold text-gray-900">{cobrada ? "Comprobante de pago" : "Comprobante de servicio"}</p>
+                <p className="mb-2 text-sm font-bold text-gray-900">Orden de servicio</p>
+                <p className="mb-2 text-xs text-gray-500">
+                  {cobrada
+                    ? "Muestra el servicio como pagado."
+                    : "Con el valor, los abonos, el saldo y la cuenta para transferir. Cuando se cobre, la misma orden sale como pagada."}
+                </p>
                 <BotonesPDF
-                  url={`/ordenes/${orden.id}/comprobante`}
-                  archivo={`comprobante-${orden.numero}-don-segurito.pdf`}
+                  url={`/ordenes/${orden.id}/orden-servicio`}
+                  archivo={`orden-servicio-${orden.numero}-don-segurito.pdf`}
                   telefono={cliente.telefono_whatsapp}
-                  mensaje={`Hola ${nombreCorto}, te compartimos el comprobante de servicio N.º ${orden.numero} de Don Segurito por ${formatoCOP(total)}. ¡Gracias por confiar en nosotros!`}
+                  mensaje={
+                    cobrada
+                      ? `Hola ${nombreCorto}, te compartimos la orden de servicio N.º ${orden.numero} de Don Segurito, pagada por ${formatoCOP(total)}. ¡Gracias por confiar en nosotros!`
+                      : `Hola ${nombreCorto}, te compartimos la orden de servicio N.º ${orden.numero} de Don Segurito por ${formatoCOP(total)}, con los abonos, el saldo y la cuenta para transferir.`
+                  }
                 />
               </div>
             </div>

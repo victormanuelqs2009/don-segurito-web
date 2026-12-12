@@ -64,7 +64,7 @@ export async function GET(request: NextRequest, ctx: RouteContext<"/ordenes/[id]
     },
     logo,
     orden,
-    total: totalAlCobrar(orden),
+    total: orden.etapa === "cobrado" ? orden.total_cobrado : totalAlCobrar(orden),
     abonos,
     recibo,
     cliente: orden.clientes,

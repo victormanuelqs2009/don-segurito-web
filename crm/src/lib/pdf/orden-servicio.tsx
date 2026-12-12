@@ -24,7 +24,11 @@ export type DatosOrdenServicio = {
     diagnostico: string | null;
     descripcion_trabajo: string | null;
     valor_mano_obra: number;
+    valor_revision_cobrado: number;
     fecha_revision: string | null;
+    etapa: string;
+    fecha_cobro: string | null;
+    metodo_pago: MetodoPago | null;
   };
   /** Abonos hasta la fecha de este documento (el último es el del recibo, si lo hay). */
   abonos: { valor: number; metodo: MetodoPago; created_at: string }[];
@@ -77,8 +81,6 @@ const s = StyleSheet.create({
   saldo: { flexDirection: "row", justifyContent: "space-between", marginTop: 4, padding: 8, backgroundColor: AZUL, borderRadius: 4 },
   saldoTxt: { color: "white", fontSize: 12, fontFamily: "Helvetica-Bold" },
   condiciones: { marginTop: 12, padding: 9, borderWidth: 0.75, borderColor: LINEA, borderRadius: 4, color: "#4b5563", fontSize: 8.5, lineHeight: 1.4 },
-  firmas: { flexDirection: "row", gap: 30, marginTop: 34 },
-  firma: { flex: 1, borderTopWidth: 0.75, borderTopColor: "#9ca3af", paddingTop: 4 },
   pie: { position: "absolute", bottom: 22, left: 36, right: 36, textAlign: "center", fontSize: 7.5, color: "#9ca3af" },
 });
 
@@ -90,7 +92,10 @@ export function OrdenServicioPDF({ d }: { d: DatosOrdenServicio }) {
     d.abonos.reduce((t, a) => t + a.valor, 0),
     d.total,
   );
-  const saldo = d.total - abono;
+  const cobrada = o.etapa === "cobrado";
+  const saldo = cobrada ? 0 : d.total - abono;
+  const huboReparacion = o.valor_mano_obra > 0 || d.repuestos.length > 0;
+  const pagoFinal = cobrada ? d.total - abono : 0;
   const hayCuenta = Boolean(n.cuenta_numero);
 
   return (
@@ -116,20 +121,22 @@ export function OrdenServicioPDF({ d }: { d: DatosOrdenServicio }) {
           </View>
         </View>
 
-        {d.recibo ? (
-          <View style={s.banda}>
-            <Text style={s.bandaTxt}>
-              Abono recibido: {formatoCOP(d.recibo.valor)}
-              {d.recibo.metodo === "otro" ? "" : ` (${nombreMetodo(d.recibo.metodo)})`}
-            </Text>
-            <Text style={s.bandaSub}>{formatoFechaHora(d.recibo.created_at)}</Text>
-          </View>
-        ) : (
-          <View style={s.banda}>
-            <Text style={s.bandaTxt}>Orden de servicio N.º {o.numero}</Text>
-            <Text style={s.bandaSub}>Generada el {formatoFechaHora(d.generado.toISOString())}</Text>
-          </View>
-        )}
+        <View style={s.banda}>
+          <Text style={s.bandaTxt}>
+            {d.recibo
+              ? `Abono recibido: ${formatoCOP(d.recibo.valor)}${d.recibo.metodo === "otro" ? "" : ` (${nombreMetodo(d.recibo.metodo)})`}`
+              : cobrada
+                ? "Servicio pagado"
+                : `Orden de servicio N.º ${o.numero}`}
+          </Text>
+          <Text style={s.bandaSub}>
+            {d.recibo
+              ? formatoFechaHora(d.recibo.created_at)
+              : cobrada
+                ? `Pagado el ${formatoFechaHora(o.fecha_cobro)}`
+                : `Generada el ${formatoFechaHora(d.generado.toISOString())}`}
+          </Text>
+        </View>
 
         <View style={s.dos}>
           <View style={s.panel}>
@@ -181,14 +188,19 @@ export function OrdenServicioPDF({ d }: { d: DatosOrdenServicio }) {
               <Text style={s.colV}>{formatoCOP(r.precio_cliente * r.cantidad)}</Text>
             </View>
           ))}
-          {o.valor_mano_obra === 0 && d.repuestos.length === 0 && (
+          {!huboReparacion && (
             <View style={s.fila}>
-              <Text style={[s.col1, { color: GRIS }]}>Valor de la reparación por definir</Text>
+              <Text style={s.col1}>Revisión técnica a domicilio</Text>
+              <Text style={s.colN}>1</Text>
+              <Text style={s.colV}>{formatoCOP(o.valor_revision_cobrado)}</Text>
             </View>
           )}
         </View>
 
         <View style={s.resumen} wrap={false}>
+          {cobrada || saldo === 0 ? (
+            <View style={{ flex: 1 }} />
+          ) : (
           <View style={s.cuenta}>
             <Text style={s.cuentaTit}>Cuenta para transferir</Text>
             {hayCuenta ? (
@@ -204,6 +216,7 @@ export function OrdenServicioPDF({ d }: { d: DatosOrdenServicio }) {
               <Text>Pregunta por WhatsApp al {formatoTelefono(n.telefono_whatsapp)} los datos para transferir.</Text>
             )}
           </View>
+          )}
           <View style={s.totales}>
             <View style={s.tFila}>
               <Text>Valor total</Text>
@@ -227,9 +240,18 @@ export function OrdenServicioPDF({ d }: { d: DatosOrdenServicio }) {
                 <Text style={s.abonadoTxt}>- {formatoCOP(abono)}</Text>
               </View>
             )}
-            <View style={s.saldo}>
-              <Text style={s.saldoTxt}>Saldo</Text>
-              <Text style={s.saldoTxt}>{formatoCOP(saldo)}</Text>
+            {cobrada && pagoFinal > 0 && (
+              <View style={s.tFila}>
+                <Text>
+                  {abono > 0 ? "Pago final" : "Pagado"}
+                  {o.metodo_pago && o.metodo_pago !== "otro" ? ` · ${nombreMetodo(o.metodo_pago)}` : ""}
+                </Text>
+                <Text style={s.fuerte}>{formatoCOP(pagoFinal)}</Text>
+              </View>
+            )}
+            <View style={[s.saldo, cobrada ? { backgroundColor: "#0f9d7a" } : {}]}>
+              <Text style={s.saldoTxt}>{cobrada ? "Pagado" : "Saldo"}</Text>
+              <Text style={s.saldoTxt}>{cobrada ? formatoCOP(d.total) : formatoCOP(saldo)}</Text>
             </View>
           </View>
         </View>
@@ -240,17 +262,6 @@ export function OrdenServicioPDF({ d }: { d: DatosOrdenServicio }) {
             <Text>{n.condiciones_orden}</Text>
           </View>
         )}
-
-        <View style={s.firmas} wrap={false}>
-          <View style={s.firma}>
-            <Text style={s.fuerte}>{d.cliente.nombre}</Text>
-            <Text style={{ color: GRIS }}>Cliente · C.C. {d.cliente.cedula || "____________"}</Text>
-          </View>
-          <View style={s.firma}>
-            <Text style={s.fuerte}>{d.tecnico?.nombre ?? "Técnico"}</Text>
-            <Text style={{ color: GRIS }}>Técnico</Text>
-          </View>
-        </View>
 
       </Page>
     </Document>
