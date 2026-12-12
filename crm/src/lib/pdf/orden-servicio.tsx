@@ -41,6 +41,7 @@ const AZUL = "#1f6fd1";
 const TINTA = "#0c1f3d";
 const GRIS = "#6b7280";
 const LINEA = "#e5e7eb";
+const NARANJA = "#ea6a0c";
 
 const s = StyleSheet.create({
   page: { paddingTop: 30, paddingBottom: 50, paddingHorizontal: 36, fontSize: 9.5, fontFamily: "Helvetica", color: "#1f2937" },
@@ -71,8 +72,8 @@ const s = StyleSheet.create({
   cuentaTit: { fontSize: 8, color: "#b45309", fontFamily: "Helvetica-Bold", textTransform: "uppercase", marginBottom: 4 },
   totales: { width: 200 },
   tFila: { flexDirection: "row", justifyContent: "space-between", paddingVertical: 4 },
-  abonado: { flexDirection: "row", justifyContent: "space-between", marginTop: 4, paddingVertical: 6, paddingHorizontal: 8, backgroundColor: "#e7f6f1", borderRadius: 4 },
-  abonadoTxt: { color: "#0b7a5f", fontFamily: "Helvetica-Bold" },
+  abonado: { flexDirection: "row", justifyContent: "space-between", paddingVertical: 4, borderBottomWidth: 0.5, borderBottomColor: LINEA },
+  abonadoTxt: { color: NARANJA, fontFamily: "Helvetica-Bold" },
   saldo: { flexDirection: "row", justifyContent: "space-between", marginTop: 4, padding: 8, backgroundColor: AZUL, borderRadius: 4 },
   saldoTxt: { color: "white", fontSize: 12, fontFamily: "Helvetica-Bold" },
   condiciones: { marginTop: 12, padding: 9, borderWidth: 0.75, borderColor: LINEA, borderRadius: 4, color: "#4b5563", fontSize: 8.5, lineHeight: 1.4 },
@@ -112,7 +113,6 @@ export function OrdenServicioPDF({ d }: { d: DatosOrdenServicio }) {
           <View style={s.caja}>
             <Text style={s.cajaTit}>Orden de servicio</Text>
             <Text style={s.cajaNum}>N.º {o.numero}</Text>
-            <Text style={{ fontSize: 8, color: GRIS, marginTop: 2 }}>{formatoFechaCorta(d.recibo?.created_at ?? d.generado.toISOString())}</Text>
           </View>
         </View>
 
@@ -125,7 +125,10 @@ export function OrdenServicioPDF({ d }: { d: DatosOrdenServicio }) {
             <Text style={s.bandaSub}>{formatoFechaHora(d.recibo.created_at)}</Text>
           </View>
         ) : (
-          <View style={{ height: 4 }} />
+          <View style={s.banda}>
+            <Text style={s.bandaTxt}>Orden de servicio N.º {o.numero}</Text>
+            <Text style={s.bandaSub}>Generada el {formatoFechaHora(d.generado.toISOString())}</Text>
+          </View>
         )}
 
         <View style={s.dos}>
@@ -213,15 +216,15 @@ export function OrdenServicioPDF({ d }: { d: DatosOrdenServicio }) {
                     Abono {formatoFechaCorta(a.created_at)}
                     {a.metodo === "otro" ? "" : ` · ${nombreMetodo(a.metodo)}`}
                   </Text>
-                  <Text style={{ fontSize: 8.5, color: GRIS }}>{formatoCOP(a.valor)}</Text>
+                  <Text style={{ fontSize: 8.5, color: GRIS }}>- {formatoCOP(a.valor)}</Text>
                 </View>
               ))}
             {d.abonos.length > 0 && (
               <View style={s.abonado}>
-                <Text style={s.abonadoTxt}>
-                  {d.abonos.length > 1 ? "Total abonado" : `Abonado (${formatoFechaCorta(d.abonos[0].created_at)})`}
+                <Text>
+                  {d.abonos.length > 1 ? "Total abonado" : `Abono ${formatoFechaCorta(d.abonos[0].created_at)}`}
                 </Text>
-                <Text style={s.abonadoTxt}>{formatoCOP(abono)}</Text>
+                <Text style={s.abonadoTxt}>- {formatoCOP(abono)}</Text>
               </View>
             )}
             <View style={s.saldo}>
