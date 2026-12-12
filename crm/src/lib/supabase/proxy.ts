@@ -2,8 +2,8 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { supabaseEnv } from "./env";
 
-// /api/cron se protege con CRON_SECRET (no usa sesión).
-const RUTAS_PUBLICAS = ["/login", "/estado", "/api/cron"];
+// /api/cron se protege con CRON_SECRET y el webhook de WhatsApp con la firma de Kapso (no usan sesión).
+const RUTAS_PUBLICAS = ["/login", "/estado", "/api/cron", "/api/whatsapp/webhook"];
 
 /**
  * Refresca la sesión de Supabase en cada petición y manda al login a quien

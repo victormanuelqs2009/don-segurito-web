@@ -8,6 +8,7 @@ export const MENU_PRINCIPAL: ItemMenu[] = [
 ];
 
 export const MENU_ADMIN: ItemMenu[] = [
+  { href: "/whatsapp", nombre: "WhatsApp", icono: "whatsapp", soloAdmin: true },
   { href: "/finanzas", nombre: "Finanzas", icono: "finanzas", soloAdmin: true },
   { href: "/campanas", nombre: "Campañas", icono: "campanas", soloAdmin: true },
   { href: "/comisiones", nombre: "Comisiones", icono: "comisiones", soloAdmin: true },

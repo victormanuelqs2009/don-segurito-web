@@ -19,6 +19,7 @@ App web (instalable en el celular) para registrar leads y clientes, gestionar
 | 3 | Calendario, técnicos, repuestos, fotos, comprobante PDF | ✅ |
 | 4 | Panel financiero, ROAS y liquidación de comisiones | ✅ |
 | 5 | Gasto de Meta Ads automático (Marketing API) | ✅ |
+| 6 | Bandeja de WhatsApp con Kapso (coexistencia con la app del celular) | ✅ |
 
 ## Estructura
 

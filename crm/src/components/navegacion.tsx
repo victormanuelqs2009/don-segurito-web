@@ -17,9 +17,11 @@ function Pendiente({ className = "" }: { className?: string }) {
 }
 
 /** Barra inferior en el celular. */
-export function BarraInferior() {
+export function BarraInferior({ rol }: { rol: Rol }) {
   const path = usePathname();
-  const items = [...PRINCIPALES, { href: "/mas", nombre: "Más", icono: "mas" }];
+  // El admin tiene WhatsApp a un toque; el resto de "Negocio" queda en "Más".
+  const enBarra = rol === "admin" ? ADMIN.filter((a) => a.href === "/whatsapp") : [];
+  const items = [...PRINCIPALES, ...enBarra, { href: "/mas", nombre: "Más", icono: "mas" }];
   return (
     <nav
       aria-label="Menú principal"
@@ -27,7 +29,7 @@ export function BarraInferior() {
     >
       <ul className="mx-auto flex max-w-lg px-1">
         {items.map((it) => {
-          const on = activo(path, it.href) || (it.href === "/mas" && ADMIN.some((a) => activo(path, a.href)));
+          const on = activo(path, it.href) || (it.href === "/mas" && ADMIN.some((a) => !enBarra.includes(a) && activo(path, a.href)));
           return (
             <li key={it.href} className="flex-1">
               <Link
