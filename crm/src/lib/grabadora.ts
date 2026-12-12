@@ -1,9 +1,10 @@
 "use client";
 
 /**
- * Notas de voz desde el navegador. WhatsApp acepta ogg/opus (sale como nota
- * de voz) o mp3. Firefox graba ogg directo; Chrome y Safari graban otro
- * formato, así que se convierte a mp3 en el mismo navegador.
+ * Notas de voz desde el navegador. WhatsApp solo muestra como nota de voz el
+ * formato ogg/opus, que Chrome y Safari no graban: por eso se usa un
+ * codificador propio (opus-recorder, en public/audio/opus-encoder.js). Si
+ * falla, se graba normal y se pasa a mp3 (llega como archivo de audio).
  */
 export const MAX_SEGUNDOS = 300;
 
@@ -15,9 +16,53 @@ export interface Grabacion {
 const OGG = "audio/ogg;codecs=opus";
 
 export async function empezarGrabacion(): Promise<Grabacion> {
-  if (typeof MediaRecorder === "undefined" || !navigator.mediaDevices?.getUserMedia) {
-    throw new Error("Este navegador no puede grabar audio.");
+  if (!navigator.mediaDevices?.getUserMedia) throw new Error("Este navegador no puede grabar audio.");
+  try {
+    return await grabarOpus();
+  } catch (e) {
+    if (e instanceof DOMException && (e.name === "NotAllowedError" || e.name === "SecurityError")) {
+      throw new Error("No se pudo usar el micrófono. Revisa el permiso del navegador.");
+    }
+    return grabarMp3();
   }
+}
+
+/** Nota de voz real (ogg/opus) en cualquier navegador, con un codificador propio. */
+async function grabarOpus(): Promise<Grabacion> {
+  const { default: Recorder } = await import("opus-recorder");
+  if (!Recorder.isRecordingSupported()) throw new Error("sin soporte");
+  const rec = new Recorder({
+    encoderPath: "/audio/opus-encoder.js",
+    encoderApplication: 2048, // voz
+    encoderSampleRate: 48000,
+    encoderBitRate: 32000,
+    numberOfChannels: 1,
+    mediaTrackConstraints: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+  });
+  let datos: Uint8Array | null = null;
+  const listo = new Promise<void>((resolve) => {
+    rec.ondataavailable = (d) => {
+      datos = d;
+    };
+    rec.onstop = () => resolve();
+  });
+  await rec.start();
+  return {
+    cancelar: () => {
+      rec.stop().catch(() => rec.close());
+    },
+    terminar: async () => {
+      await rec.stop();
+      await listo;
+      if (!datos) throw new Error("La grabación quedó vacía.");
+      return new File([datos as BlobPart], "nota.ogg", { type: "audio/ogg" });
+    },
+  };
+}
+
+/** Plan B: grabar con el navegador y pasar a mp3 (llega como archivo de audio). */
+async function grabarMp3(): Promise<Grabacion> {
+  if (typeof MediaRecorder === "undefined") throw new Error("Este navegador no puede grabar audio.");
   let stream: MediaStream;
   try {
     stream = await navigator.mediaDevices.getUserMedia({ audio: true });
