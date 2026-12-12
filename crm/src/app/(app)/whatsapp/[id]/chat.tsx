@@ -1,109 +1,379 @@
 "use client";
 
-import { useActionState, useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { createClient } from "@/lib/supabase/client";
 import { comprimirImagen } from "@/lib/imagen";
+import { diaBogota, enlaceWhatsApp, formatoHora, formatoTelefono, hoyBogota, nombreDia } from "@/lib/formato";
+import { horasRestantes, ventanaAbierta } from "@/lib/whatsapp-formato";
+import type { EstadoWa, WaMensaje } from "@/lib/tipos";
+import { Avatar } from "@/components/ui";
 import { Icono } from "@/components/icono";
-import { MensajeError } from "@/components/ui";
-import { enviarMensaje, marcarLeido, type EstadoEnvio } from "../actions";
+import { enviarMensaje, importarChat, marcarLeido } from "../actions";
 
-/** Al abrir el chat, quita el contador de no leídos. */
-export function MarcarLeido({ conversacionId, noLeidos }: { conversacionId: string; noLeidos: number }) {
-  useEffect(() => {
-    if (noLeidos > 0) void marcarLeido(conversacionId);
-  }, [conversacionId, noLeidos]);
-  return null;
-}
+type Props = {
+  id: string;
+  nombre: string;
+  telefono: string | null;
+  usuario: string | null;
+  campana: string | null;
+  anuncio: string | null;
+  clienteId: string | null;
+  nuevoLead: string;
+  ordenes: { id: string; texto: string }[];
+  ultimoEntranteAt: string | null;
+  noLeidos: number;
+  mensajes: WaMensaje[];
+  conectado: boolean;
+  traerHistorial: boolean;
+};
 
-/** Lleva la vista al último mensaje al abrir y cuando llega uno nuevo. */
-export function BajarAlFinal({ cantidad }: { cantidad: number }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const primera = useRef(true);
-  useEffect(() => {
-    ref.current?.scrollIntoView({ block: "end", behavior: primera.current ? "instant" : "smooth" });
-    primera.current = false;
-  }, [cantidad]);
-  return <div ref={ref} aria-hidden />;
-}
+/** Mensaje que se acaba de mandar y todavía no confirma la base de datos. */
+type Pendiente = WaMensaje & { local: true; foto?: string };
 
-export function Escribir({ conversacionId, deshabilitado }: { conversacionId: string; deshabilitado?: boolean }) {
-  const form = useRef<HTMLFormElement>(null);
-  const [foto, setFoto] = useState<string | null>(null);
-  const [estado, accion, enviando] = useActionState<EstadoEnvio, FormData>(
-    async (prev, datos) => {
-      const archivo = datos.get("foto");
-      if (archivo instanceof File && archivo.size > 0) datos.set("foto", await comprimirImagen(archivo));
-      const r = await enviarMensaje(conversacionId, prev, datos);
-      if (r.enviado) {
-        form.current?.reset();
-        setFoto(null);
-      }
-      return r;
-    },
-    {},
+const ICONO_ESTADO: Partial<Record<EstadoWa, string>> = { pendiente: "🕓", enviado: "✓", entregado: "✓✓", leido: "✓✓", fallido: "!" };
+
+function Burbuja({ m, foto }: { m: WaMensaje; foto?: string }) {
+  const sale = m.direccion === "saliente";
+  const esFoto = m.tipo === "image" || m.tipo === "sticker";
+  const src = foto ?? (esFoto ? m.media_url : null);
+  const texto = src ? (m.texto ?? "").replace(/^📷 Foto( · )?/, "") : m.texto;
+  const archivo = !esFoto && m.media_url;
+  const delCelular = sale && m.origen && /business|smb|echo|^app$/i.test(m.origen);
+  return (
+    <div className={`flex ${sale ? "justify-end" : "justify-start"}`}>
+      <div
+        className={`relative max-w-[82%] rounded-lg px-2.5 pt-1.5 pb-1 text-[15px] leading-snug text-gray-900 shadow-[0_1px_0.5px_rgb(11_20_26/0.13)] sm:max-w-[65%] ${
+          sale ? "rounded-tr-none bg-[#d9fdd3]" : "rounded-tl-none bg-white"
+        } ${m.estado === "fallido" ? "ring-1 ring-rose-300" : ""}`}
+      >
+        {src && (
+          <a href={src} target="_blank" rel="noopener noreferrer" className="-mx-1 mb-1 block overflow-hidden rounded-md">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={src} alt="Foto del chat" loading="lazy" className="max-h-80 w-full object-cover" />
+          </a>
+        )}
+        {archivo ? (
+          <a href={m.media_url!} target="_blank" rel="noopener noreferrer" className="font-semibold break-words text-marca underline">
+            {m.texto || "Abrir archivo"}
+          </a>
+        ) : (
+          texto && <span className="break-words whitespace-pre-wrap">{texto}</span>
+        )}
+        {/* Hora y checks, al estilo WhatsApp (a la derecha, sin ocupar otra línea si cabe) */}
+        <span className="float-right mt-1.5 ml-2 flex translate-y-0.5 items-center gap-1 text-[11px] leading-none text-gray-500">
+          {delCelular && <span title="Respondido desde el celular">📱</span>}
+          {formatoHora(m.enviado_at)}
+          {sale && (
+            <span className={`${m.estado === "leido" ? "text-sky-500" : ""} ${m.estado === "fallido" ? "font-bold text-rose-600" : ""}`}>
+              {ICONO_ESTADO[m.estado] ?? ""}
+            </span>
+          )}
+        </span>
+        {m.estado === "fallido" && m.error && <p className="clear-both pt-1 text-xs text-rose-700">No se entregó: {m.error}</p>}
+      </div>
+    </div>
   );
+}
+
+export function Chat(p: Props) {
+  const router = useRouter();
+  const lista = useRef<HTMLDivElement>(null);
+  const form = useRef<HTMLFormElement>(null);
+  const texto = useRef<HTMLTextAreaElement>(null);
+  const fotoInput = useRef<HTMLInputElement>(null);
+
+  const [nuevos, setNuevos] = useState<WaMensaje[]>([]); // llegados por Realtime
+  const [pendientes, setPendientes] = useState<Pendiente[]>([]);
+  const [ultimoEntrante, setUltimoEntrante] = useState(p.ultimoEntranteAt);
+  const [foto, setFoto] = useState<{ nombre: string; url: string } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [trayendo, setTrayendo] = useState(p.traerHistorial);
+  const [ahora, setAhora] = useState(() => Date.now());
+
+  // Lo del servidor + lo que llegó en vivo + lo que se está enviando, sin repetir.
+  const mensajes = useMemo(() => {
+    const porWamid = new Map<string, WaMensaje & { foto?: string }>();
+    for (const m of p.mensajes) porWamid.set(m.wamid, m);
+    for (const m of nuevos) porWamid.set(m.wamid, { ...porWamid.get(m.wamid), ...m });
+    for (const m of pendientes) {
+      const ya = porWamid.get(m.wamid);
+      porWamid.set(m.wamid, ya ? { ...ya, foto: m.foto } : m);
+    }
+    return [...porWamid.values()].sort((a, b) => a.enviado_at.localeCompare(b.enviado_at));
+  }, [p.mensajes, nuevos, pendientes]);
+
+  // Mensajes en vivo de este chat.
+  useEffect(() => {
+    const supabase = createClient();
+    const ch = supabase
+      .channel(`wa-chat-${p.id}`)
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "wa_mensajes", filter: `conversacion_id=eq.${p.id}` },
+        (cambio) => {
+          const m = cambio.new as WaMensaje & { conversacion_id?: string };
+          if (!m?.wamid) return;
+          setNuevos((prev) => [...prev.filter((x) => x.wamid !== m.wamid), m]);
+          if (cambio.eventType === "INSERT" && m.direccion === "entrante") {
+            setUltimoEntrante(m.enviado_at);
+            if (document.visibilityState === "visible") void marcarLeido(p.id);
+          }
+        },
+      )
+      .subscribe();
+    return () => {
+      supabase.removeChannel(ch);
+    };
+  }, [p.id]);
+
+  // Al abrir: quitar "no leídos" y, la primera vez, traer el historial de Kapso.
+  useEffect(() => {
+    if (p.noLeidos > 0) void marcarLeido(p.id);
+  }, [p.id, p.noLeidos]);
+  useEffect(() => {
+    if (!p.traerHistorial) return;
+    let vivo = true;
+    importarChat(p.id).then(() => {
+      if (!vivo) return;
+      setTrayendo(false);
+      router.refresh();
+    });
+    return () => {
+      vivo = false;
+    };
+  }, [p.id, p.traerHistorial, router]);
+
+  // El aviso de las 24 h se revisa cada minuto.
+  useEffect(() => {
+    const t = setInterval(() => setAhora(Date.now()), 60_000);
+    return () => clearInterval(t);
+  }, []);
+
+  // Bajar al último mensaje al abrir y cuando llega uno (si ya estabas abajo).
+  const pegadoAbajo = useRef(true);
+  useLayoutEffect(() => {
+    const el = lista.current;
+    if (el && pegadoAbajo.current) el.scrollTop = el.scrollHeight;
+  }, [mensajes.length]);
+
+  const abierta = ventanaAbierta(ultimoEntrante, ahora);
+  const quedan = horasRestantes(ultimoEntrante, ahora);
+  const puedeEscribir = p.conectado && Boolean(p.telefono) && abierta;
+
+  async function enviar(e?: React.FormEvent) {
+    e?.preventDefault();
+    const cuerpo = texto.current?.value.trim() ?? "";
+    const archivo = fotoInput.current?.files?.[0];
+    if (!cuerpo && !archivo) return;
+    setError(null);
+
+    const tmp = `local-${Date.now()}`;
+    const vista = foto?.url;
+    setPendientes((prev) => [
+      ...prev,
+      {
+        local: true,
+        id: tmp,
+        wamid: tmp,
+        direccion: "saliente",
+        tipo: archivo ? "image" : "text",
+        texto: archivo ? (cuerpo ? `📷 Foto · ${cuerpo}` : "📷 Foto") : cuerpo,
+        media_url: null,
+        estado: "pendiente",
+        error: null,
+        origen: "crm",
+        enviado_at: new Date().toISOString(),
+        foto: vista,
+      },
+    ]);
+    // Se limpia al instante: escribir el siguiente no espera a WhatsApp.
+    if (texto.current) texto.current.value = "";
+    if (fotoInput.current) fotoInput.current.value = "";
+    setFoto(null);
+    pegadoAbajo.current = true;
+    texto.current?.focus();
+
+    const datos = new FormData();
+    datos.set("texto", cuerpo);
+    if (archivo) datos.set("foto", await comprimirImagen(archivo));
+    const r = await enviarMensaje(p.id, datos);
+    setPendientes((prev) =>
+      prev.map((m) =>
+        m.id !== tmp ? m : r.ok ? { ...m, wamid: r.wamid, estado: "enviado" } : { ...m, estado: "fallido", error: r.error },
+      ),
+    );
+    if (!r.ok) setError(r.error);
+  }
+
+  const hoy = hoyBogota();
+  const subtitulo = [p.telefono ? formatoTelefono(p.telefono) : p.usuario ? `@${p.usuario}` : null, p.campana].filter(Boolean).join(" · ");
 
   return (
-    <form ref={form} action={accion} className="rounded-2xl border border-gray-200 bg-white p-2 shadow-[0_4px_16px_-8px_rgb(16_24_40/0.25)]">
-      {foto && (
-        <p className="mb-2 flex items-center gap-2 rounded-lg bg-gray-50 px-2 py-1.5 text-sm text-gray-700">
-          <Icono nombre="camara" className="h-4 w-4" />
-          <span className="truncate">{foto}</span>
-          <button
-            type="button"
-            className="ml-auto text-xs font-semibold text-rose-700"
-            onClick={() => {
-              const input = form.current?.elements.namedItem("foto") as HTMLInputElement | null;
-              if (input) input.value = "";
-              setFoto(null);
-            }}
+    <div className="chat-alto flex flex-col bg-[#efeae2]">
+      {/* Encabezado */}
+      <header className="flex min-h-16 shrink-0 items-center gap-2 border-b border-gray-200 bg-white px-2 py-2 sm:px-4">
+        <Link href="/whatsapp" aria-label="Volver a los chats" className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-gray-600 hover:bg-gray-100 md:hidden">
+          <Icono nombre="izquierda" className="h-6 w-6" grosor={2.2} />
+        </Link>
+        <Avatar nombre={p.nombre.replace(/^@/, "")} className="h-10 w-10 shrink-0 text-sm" />
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-base font-bold text-gray-900">{p.nombre}</p>
+          {subtitulo && <p className="truncate text-xs text-gray-500">{subtitulo}</p>}
+        </div>
+        {p.clienteId ? (
+          <Link href={`/clientes/${p.clienteId}`} className="inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-full border border-gray-300 px-3 text-sm font-semibold text-gray-700 hover:bg-gray-50">
+            <Icono nombre="clientes" className="h-4 w-4" />
+            <span className="hidden sm:inline">Ver cliente</span>
+            <span className="sm:hidden">Cliente</span>
+          </Link>
+        ) : (
+          <Link href={`/leads/nuevo?${p.nuevoLead}`} className="inline-flex min-h-9 shrink-0 items-center gap-1 rounded-full bg-acento px-3 text-sm font-bold text-white hover:bg-acento-oscuro">
+            <Icono nombre="mas_circulo" className="h-4 w-4" grosor={2.4} /> Lead
+          </Link>
+        )}
+        {p.telefono && (
+          <a
+            href={enlaceWhatsApp(p.telefono)}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="Abrir en WhatsApp del celular"
+            title="Abrir en WhatsApp"
+            className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-[#1fae53] hover:bg-green-50"
           >
-            Quitar
-          </button>
-        </p>
-      )}
-      <div className="flex items-end gap-2">
-        <label className="grid h-11 w-11 shrink-0 cursor-pointer place-items-center rounded-xl text-gray-500 hover:bg-gray-100" title="Enviar foto">
-          <Icono nombre="camara" className="h-6 w-6" />
-          <span className="sr-only">Enviar foto</span>
-          <input
-            type="file"
-            name="foto"
-            accept="image/*"
-            className="sr-only"
-            disabled={deshabilitado}
-            onChange={(e) => setFoto(e.target.files?.[0]?.name ?? null)}
-          />
-        </label>
-        <textarea
-          name="texto"
-          rows={1}
-          placeholder={foto ? "Pie de foto (opcional)" : "Escribe un mensaje"}
-          aria-label="Mensaje"
-          disabled={deshabilitado}
-          maxLength={4096}
-          className="field-sizing-content max-h-40 min-h-11 flex-1 resize-none rounded-xl bg-gray-50 px-3 py-2.5 text-base text-gray-900 outline-none placeholder:text-gray-400 focus:bg-white focus:ring-2 focus:ring-marca/20"
-          onKeyDown={(e) => {
-            // En computador: Enter envía, Shift+Enter hace salto de línea.
-            if (e.key === "Enter" && !e.shiftKey && window.matchMedia("(pointer: fine)").matches) {
-              e.preventDefault();
-              form.current?.requestSubmit();
-            }
-          }}
-        />
-        <button
-          disabled={enviando || deshabilitado}
-          aria-label="Enviar"
-          className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-[#1fae53] text-white hover:bg-[#189446] disabled:opacity-50"
-        >
-          <Icono nombre="enviar" className={`h-5 w-5 ${enviando ? "animate-pulse" : ""}`} grosor={2} />
-        </button>
-      </div>
-      {estado.error && (
-        <div className="mt-2">
-          <MensajeError error={estado.error} />
+            <Icono nombre="telefono" className="h-5 w-5" />
+          </a>
+        )}
+      </header>
+
+      {(p.ordenes.length > 0 || p.anuncio) && (
+        <div className="flex shrink-0 gap-1.5 overflow-x-auto border-b border-gray-200 bg-white/90 px-3 py-1.5 text-xs">
+          {p.anuncio && <span className="shrink-0 rounded-full bg-marca-claro px-2.5 py-1 font-semibold text-marca">Anuncio: {p.anuncio}</span>}
+          {p.ordenes.map((o) => (
+            <Link key={o.id} href={`/ordenes/${o.id}`} className="shrink-0 rounded-full bg-gray-100 px-2.5 py-1 font-semibold text-gray-700 hover:bg-gray-200">
+              {o.texto}
+            </Link>
+          ))}
         </div>
       )}
-      {deshabilitado && <p className="mt-1 px-1 text-xs text-gray-500">Para responder desde aquí falta conectar WhatsApp (llaves de Kapso).</p>}
-    </form>
+
+      {/* Mensajes */}
+      <div
+        ref={lista}
+        onScroll={(e) => {
+          const el = e.currentTarget;
+          pegadoAbajo.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+        }}
+        className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-3 sm:px-[6%]"
+      >
+        {trayendo && (
+          <p className="mx-auto mb-3 w-fit rounded-lg bg-white/90 px-3 py-1.5 text-xs font-medium text-gray-600 shadow-sm">
+            Trayendo mensajes anteriores…
+          </p>
+        )}
+        {mensajes.length === 0 && !trayendo && (
+          <p className="mx-auto mt-10 w-fit rounded-lg bg-white/90 px-3 py-1.5 text-sm text-gray-600 shadow-sm">Aún no hay mensajes en este chat.</p>
+        )}
+        <ol className="space-y-1">
+          {mensajes.map((m, i) => {
+            const dia = diaBogota(m.enviado_at);
+            const anterior = mensajes[i - 1];
+            const separador = !anterior || diaBogota(anterior.enviado_at) !== dia;
+            const mismoLado = anterior && !separador && anterior.direccion === m.direccion;
+            return (
+              <li key={m.wamid} className={mismoLado ? "" : "pt-1.5"}>
+                {separador && (
+                  <p className="my-2 text-center">
+                    <span className="rounded-md bg-white/95 px-2.5 py-1 text-xs font-medium text-gray-600 shadow-[0_1px_0.5px_rgb(11_20_26/0.13)]">
+                      {dia === hoy ? "Hoy" : nombreDia(dia, "largo")}
+                    </span>
+                  </p>
+                )}
+                <Burbuja m={m} foto={(m as Pendiente).foto} />
+              </li>
+            );
+          })}
+        </ol>
+      </div>
+
+      {/* Escribir */}
+      <div className="shrink-0 bg-[#f0f2f5] px-2 py-2 sm:px-4">
+        {error && (
+          <p role="alert" className="mb-2 rounded-lg bg-rose-50 px-3 py-2 text-xs font-medium text-rose-800">
+            {error}
+          </p>
+        )}
+        {!puedeEscribir ? (
+          <p className="rounded-lg bg-white px-3 py-2.5 text-center text-sm text-gray-600">
+            {!p.conectado
+              ? "Para responder desde aquí falta conectar WhatsApp (llaves de Kapso en Vercel)."
+              : !p.telefono
+                ? "Este cliente usa nombre de usuario y no muestra su número: respóndele desde WhatsApp Business en el celular."
+                : ultimoEntrante
+                  ? "Pasaron más de 24 horas desde su último mensaje: respóndele desde WhatsApp Business en el celular (sigue siendo gratis)."
+                  : "Este cliente todavía no te ha escrito: escríbele desde WhatsApp Business en el celular."}
+          </p>
+        ) : (
+          <form ref={form} onSubmit={enviar}>
+            {quedan < 3 && (
+              <p className="mb-1.5 px-1 text-xs font-medium text-amber-800">Quedan menos de {quedan + 1} h para responder desde aquí.</p>
+            )}
+            {foto && (
+              <div className="mb-2 flex items-center gap-2 rounded-lg bg-white p-1.5 pr-3 text-sm text-gray-700">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={foto.url} alt="" className="h-12 w-12 rounded object-cover" />
+                <span className="min-w-0 flex-1 truncate">{foto.nombre}</span>
+                <button
+                  type="button"
+                  className="text-xs font-semibold text-rose-700"
+                  onClick={() => {
+                    if (fotoInput.current) fotoInput.current.value = "";
+                    setFoto(null);
+                  }}
+                >
+                  Quitar
+                </button>
+              </div>
+            )}
+            <div className="flex items-end gap-1.5">
+              <label className="grid h-11 w-11 shrink-0 cursor-pointer place-items-center rounded-full text-gray-500 hover:bg-gray-200" title="Enviar foto">
+                <Icono nombre="camara" className="h-6 w-6" />
+                <span className="sr-only">Enviar foto</span>
+                <input
+                  ref={fotoInput}
+                  type="file"
+                  accept="image/*"
+                  className="sr-only"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    setFoto(f ? { nombre: f.name, url: URL.createObjectURL(f) } : null);
+                  }}
+                />
+              </label>
+              <textarea
+                ref={texto}
+                rows={1}
+                placeholder={foto ? "Pie de foto (opcional)" : "Escribe un mensaje"}
+                aria-label="Mensaje"
+                maxLength={4096}
+                enterKeyHint="send"
+                className="field-sizing-content max-h-36 min-h-11 flex-1 resize-none rounded-3xl bg-white px-4 py-2.5 text-base text-gray-900 outline-none placeholder:text-gray-500"
+                onKeyDown={(e) => {
+                  // En computador: Enter envía y Shift+Enter hace salto de línea.
+                  if (e.key === "Enter" && !e.shiftKey && window.matchMedia("(pointer: fine)").matches) {
+                    e.preventDefault();
+                    void enviar();
+                  }
+                }}
+              />
+              <button aria-label="Enviar" className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-[#1fae53] text-white hover:bg-[#189446] active:scale-95">
+                <Icono nombre="enviar" className="h-5 w-5" grosor={2} />
+              </button>
+            </div>
+          </form>
+        )}
+      </div>
+    </div>
   );
 }

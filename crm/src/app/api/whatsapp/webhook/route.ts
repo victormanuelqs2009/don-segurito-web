@@ -68,6 +68,7 @@ export async function POST(request: Request) {
       p_anuncio_titulo: m.anuncioTitulo,
       p_usuario_id: m.usuarioId,
       p_usuario: m.usuario,
+      p_kapso_conversacion_id: m.kapsoConversacionId,
       p_campana_id: m.direccion === "entrante" ? await campanaPorTexto(m.texto) : null,
     });
     if (error) {
