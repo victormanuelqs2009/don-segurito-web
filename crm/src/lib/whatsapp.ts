@@ -231,9 +231,20 @@ export function leerWebhook(cuerpo: unknown, evento: string | null): MensajeWebh
 // ---------------------------------------------------------------------
 type Pagina = { data: Obj[]; despues: string | null };
 
+/** Kapso limita cuántas consultas se hacen por minuto (error 429). */
+export class LimiteKapso extends Error {}
+
+const esperar = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
 async function pagina(ruta: string, query: Record<string, string | undefined>): Promise<Pagina> {
   const qs = new URLSearchParams(Object.entries(query).filter((e): e is [string, string] => Boolean(e[1])));
-  const { status, cuerpo } = await llamar(`${ruta}?${qs}`, { method: "GET" });
+  let { status, cuerpo } = await llamar(`${ruta}?${qs}`, { method: "GET" });
+  // Si Kapso pide calma, se espera un poco y se reintenta (1, 2, 4 y 8 segundos).
+  for (let espera = 1000; status === 429 && espera <= 8000; espera *= 2) {
+    await esperar(espera);
+    ({ status, cuerpo } = await llamar(`${ruta}?${qs}`, { method: "GET" }));
+  }
+  if (status === 429) throw new LimiteKapso("Kapso pidió una pausa por muchas consultas seguidas.");
   if (status >= 300) throw new Error(mensajeDeError(status, cuerpo));
   const c = obj(cuerpo);
   const data = Array.isArray(c.data) ? (c.data as Obj[]) : [];

@@ -5,6 +5,7 @@ import { requireAdmin } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { mensajeDeErrorDb } from "@/lib/errores";
 import {
+  LimiteKapso,
   conversacionesKapso,
   enviarFoto,
   enviarTexto,
@@ -114,6 +115,7 @@ export async function importarChat(conversacionId: string): Promise<{ ok: boolea
     await supabase.from("wa_conversaciones").update({ historial_at: new Date().toISOString() }).eq("id", conversacionId);
     return { ok: true, mensajes: n };
   } catch (e) {
+    if (e instanceof LimiteKapso) return { ok: false, error: "Kapso pidió una pausa. Vuelve a abrir el chat en un minuto." };
     return { ok: false, error: e instanceof Error ? e.message : "No se pudo traer el historial." };
   }
 }
@@ -152,6 +154,9 @@ export async function traerHistorial(): Promise<EstadoHistorial> {
     } while (despues);
   } catch (e) {
     revalidatePath("/whatsapp", "layout");
+    if (e instanceof LimiteKapso) {
+      return { ok: `Traje ${chats} chats (${mensajes} mensajes). Kapso pidió una pausa: espera un minuto y toca otra vez para seguir.`, faltan: true };
+    }
     return { error: e instanceof Error ? e.message : "No se pudo traer el historial.", faltan: true };
   }
   revalidatePath("/whatsapp", "layout");
