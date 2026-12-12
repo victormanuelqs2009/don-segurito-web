@@ -29,8 +29,9 @@ export async function enviarMensaje(conversacionId: string, _prev: EstadoEnvio, 
     .from("wa_conversaciones")
     .select("telefono, ultimo_entrante_at")
     .eq("id", conversacionId)
-    .maybeSingle<{ telefono: string; ultimo_entrante_at: string | null }>();
+    .maybeSingle<{ telefono: string | null; ultimo_entrante_at: string | null }>();
   if (!conv) return { error: "No se encontró el chat." };
+  if (!conv.telefono) return { error: "Este cliente usa nombre de usuario y no muestra su número. Respóndele desde WhatsApp Business en el celular." };
   if (!ventanaAbierta(conv.ultimo_entrante_at)) {
     return { error: "Pasaron más de 24 horas desde el último mensaje del cliente. Escríbele desde WhatsApp Business en el celular." };
   }

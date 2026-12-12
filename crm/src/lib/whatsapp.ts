@@ -110,7 +110,10 @@ export async function enviarFoto(para: string, foto: File, pie?: string): Promis
 // Leer lo que manda el webhook de Kapso
 // ---------------------------------------------------------------------
 export interface MensajeWebhook {
-  telefono: string;
+  /** Puede faltar si el cliente usa nombre de usuario y oculta su número. */
+  telefono: string | null;
+  usuarioId: string | null;
+  usuario: string | null;
   wamid: string;
   direccion: "entrante" | "saliente";
   enviadoAt: string;
@@ -140,6 +143,8 @@ const ETIQUETAS: Record<string, string> = {
   contacts: "👤 Contacto",
   reaction: "Reacción",
   template: "Plantilla",
+  unsupported: "Mensaje que WhatsApp no deja ver aquí (míralo en el celular)",
+  errors: "Mensaje que WhatsApp no deja ver aquí (míralo en el celular)",
 };
 
 /** Texto para mostrar: el cuerpo, el pie de la foto o una etiqueta del tipo. */
@@ -182,7 +187,10 @@ function unMensaje(item: Obj, evento: string | null): MensajeWebhook | null {
   const direccion: "entrante" | "saliente" =
     dirKapso === "inbound" || (!dirKapso && evento === "whatsapp.message.received") ? "entrante" : "saliente";
   const telefono = str(conv.phone_number) ?? (direccion === "entrante" ? str(m.from) : str(m.to));
-  if (!telefono) return null;
+  const usuarioId =
+    str(conv.business_scoped_user_id) ?? (direccion === "entrante" ? str(m.from_user_id) : str(m.to_user_id));
+  const usuario = str(conv.username) ?? str(m.username);
+  if (!telefono && !usuarioId) return null;
 
   const tipo = str(m.type) ?? "text";
   const ts = Number(m.timestamp);
@@ -200,6 +208,8 @@ function unMensaje(item: Obj, evento: string | null): MensajeWebhook | null {
 
   return {
     telefono,
+    usuarioId,
+    usuario: usuario ? usuario.replace(/^@/, "") : null,
     wamid,
     direccion,
     enviadoAt,

@@ -246,7 +246,7 @@ riesgo de bloqueo.
 
 En Supabase → **SQL Editor** → **New query** → pega el archivo
 `crm/supabase/migrations/20261222000100_whatsapp.sql` → **Run**. Debe decir
-*Success*. (Si prefieres, dime y lo aplico yo.)
+*Success*. (Ya quedó aplicado en el proyecto `donsegurito app` el 12 de diciembre de 2026.)
 
 ### G5. Ponerlo en Vercel
 

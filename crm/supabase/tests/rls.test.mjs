@@ -883,3 +883,30 @@ describe("WhatsApp", () => {
     });
   });
 });
+
+describe("WhatsApp: clientes con nombre de usuario", () => {
+  test("un chat sin número visible se guarda por usuario y luego se une al número", async () => {
+    const client = await db.connect();
+    try {
+      await client.query("begin");
+      await client.query("set local role service_role");
+      await client.query("select set_config('request.jwt.claims', $1, true)", [JSON.stringify({ role: "service_role" })]);
+      const reg = (tel, wamid, uid) =>
+        client.query(
+          "select public.wa_registrar_mensaje(p_telefono => $1, p_wamid => $2, p_direccion => 'entrante', p_enviado_at => now(), p_texto => 'Hola', p_usuario_id => $3, p_usuario => 'salvaje374') as id",
+          [tel, wamid, uid],
+        );
+      const a = (await reg(null, "wamid.u1", "CO.123")).rows[0].id;
+      const b = (await reg("3150000000", "wamid.u2", "CO.123")).rows[0].id;
+      assert.equal(a, b, "debe ser el mismo chat");
+      const conv = (await client.query("select telefono, usuario, no_leidos from wa_conversaciones where id = $1", [a])).rows[0];
+      assert.equal(conv.telefono, "573150000000");
+      assert.equal(conv.usuario, "salvaje374");
+      assert.equal(conv.no_leidos, 2);
+      await assert.rejects(reg(null, "wamid.u3", null), /Falta el teléfono/);
+    } finally {
+      await client.query("rollback");
+      client.release();
+    }
+  });
+});

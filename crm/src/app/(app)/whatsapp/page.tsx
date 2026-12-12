@@ -31,7 +31,7 @@ export default async function WhatsAppPage({ searchParams }: PageProps<"/whatsap
   if (q) {
     const digitos = q.replace(/\D/g, "");
     const texto = q.replace(/[,()%*]/g, " ");
-    consulta = digitos.length >= 4 ? consulta.ilike("telefono", `%${digitos}%`) : consulta.ilike("nombre", `%${texto}%`);
+    consulta = digitos.length >= 4 ? consulta.ilike("telefono", `%${digitos}%`) : consulta.or(`nombre.ilike.%${texto}%,usuario.ilike.%${texto}%`);
   }
   const { data: chats } = await consulta.returns<Fila[]>();
   const conectado = whatsappConfigurado() && webhookConfigurado();
@@ -60,7 +60,7 @@ export default async function WhatsAppPage({ searchParams }: PageProps<"/whatsap
       {chats && chats.length > 0 ? (
         <ul className="tarjeta divide-y divide-gray-100 overflow-hidden">
           {chats.map((c) => {
-            const nombre = c.clientes?.nombre ?? c.nombre ?? formatoTelefono(c.telefono);
+            const nombre = c.clientes?.nombre ?? c.nombre ?? (c.telefono ? formatoTelefono(c.telefono) : `@${c.usuario ?? "cliente"}`);
             const nuevo = c.no_leidos > 0;
             return (
               <li key={c.id}>

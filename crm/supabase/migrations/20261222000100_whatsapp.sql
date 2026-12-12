@@ -1,7 +1,8 @@
 -- =====================================================================
 -- WhatsApp en el CRM (con Kapso, coexistencia con la app del celular).
 --
--- 1. wa_conversaciones: un chat por número de cliente. Se une solo con el
+-- 1. wa_conversaciones: un chat por cliente (por número, o por su usuario de
+--    WhatsApp cuando el cliente usa nombre de usuario y no se ve el número). Se une solo con el
 --    cliente que tenga ese teléfono, y con la campaña de la app si el chat
 --    llegó por un anuncio de Meta vinculado (o si el primer mensaje coincide
 --    con el mensaje prellenado de una campaña; eso lo detecta la app).
@@ -13,7 +14,9 @@
 
 create table public.wa_conversaciones (
   id uuid primary key default gen_random_uuid(),
-  telefono text not null unique check (telefono ~ '^[0-9]{7,15}$'),
+  telefono text unique check (telefono ~ '^[0-9]{7,15}$'),
+  wa_usuario_id text unique,
+  usuario text,
   nombre text,
   cliente_id uuid references public.clientes (id) on delete set null,
   campana_id uuid references public.campanas (id) on delete set null,
@@ -24,7 +27,8 @@ create table public.wa_conversaciones (
   ultimo_entrante_at timestamptz,
   no_leidos integer not null default 0 check (no_leidos >= 0),
   created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now()
+  updated_at timestamptz not null default now(),
+  constraint wa_conversacion_identificada check (telefono is not null or wa_usuario_id is not null)
 );
 
 create index wa_conversaciones_ultimo_idx on public.wa_conversaciones (ultimo_at desc nulls last);
@@ -109,7 +113,9 @@ create or replace function public.wa_registrar_mensaje(
   p_anuncio_id text default null,
   p_anuncio_titulo text default null,
   p_campana_id uuid default null,
-  p_enviado_por uuid default null
+  p_enviado_por uuid default null,
+  p_usuario_id text default null,
+  p_usuario text default null
 )
 returns uuid
 language plpgsql
@@ -127,25 +133,42 @@ begin
      and not private.es_admin() then
     raise exception 'No autorizado' using errcode = '42501';
   end if;
-  if v_tel is null or v_tel !~ '^[0-9]{7,15}$' then
-    raise exception 'El teléfono no es válido' using errcode = '23514';
+  if v_tel !~ '^[0-9]{7,15}$' then
+    v_tel := null;
+  end if;
+  p_usuario_id := nullif(trim(p_usuario_id), '');
+  if v_tel is null and p_usuario_id is null then
+    raise exception 'Falta el teléfono o el usuario de WhatsApp' using errcode = '23514';
   end if;
   if coalesce(p_wamid, '') = '' or p_direccion not in ('entrante', 'saliente') then
     raise exception 'Mensaje inválido' using errcode = '23514';
   end if;
 
-  insert into public.wa_conversaciones (telefono, nombre)
-  values (v_tel, nullif(trim(p_nombre), ''))
-  on conflict (telefono) do update
-    set nombre = coalesce(nullif(trim(excluded.nombre), ''), public.wa_conversaciones.nombre)
-  returning id into v_conv;
+  -- El chat se busca por teléfono y, si no, por el usuario de WhatsApp.
+  select c.id into v_conv from public.wa_conversaciones c
+  where (v_tel is not null and c.telefono = v_tel) or (p_usuario_id is not null and c.wa_usuario_id = p_usuario_id)
+  order by (c.telefono is not distinct from v_tel) desc
+  limit 1;
+
+  if v_conv is null then
+    insert into public.wa_conversaciones (telefono, wa_usuario_id, usuario, nombre)
+    values (v_tel, p_usuario_id, nullif(trim(p_usuario), ''), nullif(trim(p_nombre), ''))
+    returning id into v_conv;
+  else
+    update public.wa_conversaciones c set
+      telefono = coalesce(c.telefono, case when not exists (select 1 from public.wa_conversaciones o where o.telefono = v_tel) then v_tel end),
+      wa_usuario_id = coalesce(c.wa_usuario_id, case when not exists (select 1 from public.wa_conversaciones o where o.wa_usuario_id = p_usuario_id) then p_usuario_id end),
+      usuario = coalesce(nullif(trim(p_usuario), ''), c.usuario),
+      nombre = coalesce(nullif(trim(p_nombre), ''), c.nombre)
+    where c.id = v_conv;
+  end if;
 
   -- Unir con el cliente, el anuncio y la campaña (solo si aún no lo están).
   if p_anuncio_id is not null then
     v_campana := private.campana_de_anuncio(p_anuncio_id);
   end if;
   update public.wa_conversaciones c set
-    cliente_id = coalesce(c.cliente_id, (select cl.id from public.clientes cl where cl.telefono_whatsapp = v_tel)),
+    cliente_id = coalesce(c.cliente_id, (select cl.id from public.clientes cl where cl.telefono_whatsapp = c.telefono)),
     anuncio_id = coalesce(c.anuncio_id, p_anuncio_id),
     anuncio_titulo = coalesce(c.anuncio_titulo, p_anuncio_titulo),
     campana_id = coalesce(c.campana_id, v_campana, p_campana_id)
@@ -182,8 +205,8 @@ begin
 end;
 $$;
 
-revoke execute on function public.wa_registrar_mensaje(text, text, text, timestamptz, text, text, text, text, text, text, text, text, text, uuid, uuid) from anon, public;
-grant execute on function public.wa_registrar_mensaje(text, text, text, timestamptz, text, text, text, text, text, text, text, text, text, uuid, uuid) to authenticated, service_role;
+revoke execute on function public.wa_registrar_mensaje(text, text, text, timestamptz, text, text, text, text, text, text, text, text, text, uuid, uuid, text, text) from anon, public;
+grant execute on function public.wa_registrar_mensaje(text, text, text, timestamptz, text, text, text, text, text, text, text, text, text, uuid, uuid, text, text) to authenticated, service_role;
 revoke execute on function private.campana_de_anuncio(text) from anon, public;
 
 -- Cuando se crea un cliente (o cambia su teléfono), se une con su chat.

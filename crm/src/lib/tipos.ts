@@ -77,7 +77,8 @@ export interface Cliente {
 
 export interface WaConversacion {
   id: string;
-  telefono: string;
+  telefono: string | null;
+  usuario: string | null;
   nombre: string | null;
   cliente_id: string | null;
   campana_id: string | null;

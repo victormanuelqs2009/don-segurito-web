@@ -76,13 +76,13 @@ export default async function ChatPage({ params }: PageProps<"/whatsapp/[id]">) 
   if (!conv) notFound();
   const mensajes = (ultimos ?? []).reverse();
 
-  const nombre = conv.clientes?.nombre ?? conv.nombre ?? formatoTelefono(conv.telefono);
+  const nombre = conv.clientes?.nombre ?? conv.nombre ?? (conv.telefono ? formatoTelefono(conv.telefono) : `@${conv.usuario ?? "cliente"}`);
   const abierta = ventanaAbierta(conv.ultimo_entrante_at);
   const quedan = horasRestantes(conv.ultimo_entrante_at);
   const ordenes = [...(conv.clientes?.ordenes ?? [])].sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 3);
   const nuevoLead = new URLSearchParams({
     nombre: conv.nombre ?? "",
-    telefono: conv.telefono,
+    telefono: conv.telefono ?? "",
     ...(conv.campana_id ? { campana: conv.campana_id } : {}),
     ...(mensajes.find((m) => m.direccion === "entrante")?.texto ? { problema: mensajes.find((m) => m.direccion === "entrante")!.texto! } : {}),
   });
@@ -102,7 +102,8 @@ export default async function ChatPage({ params }: PageProps<"/whatsapp/[id]">) 
         <div className="min-w-0 flex-1">
           <p className="truncate text-lg font-extrabold text-gray-900">{nombre}</p>
           <p className="truncate text-sm text-gray-500">
-            {formatoTelefono(conv.telefono)}
+            {conv.telefono ? formatoTelefono(conv.telefono) : "Número oculto"}
+            {conv.usuario ? ` · @${conv.usuario}` : ""}
             {conv.campanas ? ` · ${conv.campanas.nombre}` : ""}
           </p>
           {conv.anuncio_titulo && <p className="truncate text-xs text-gray-500">Llegó por el anuncio: {conv.anuncio_titulo}</p>}
@@ -117,7 +118,7 @@ export default async function ChatPage({ params }: PageProps<"/whatsapp/[id]">) 
               <Icono nombre="mas_circulo" className="h-4 w-4" /> Crear lead
             </Link>
           )}
-          <BotonWhatsApp telefono={conv.telefono} texto="Celular" />
+          {conv.telefono && <BotonWhatsApp telefono={conv.telefono} texto="Celular" />}
         </div>
         {ordenes.length > 0 && (
           <ul className="flex w-full flex-wrap gap-1.5">
@@ -162,7 +163,7 @@ export default async function ChatPage({ params }: PageProps<"/whatsapp/[id]">) 
       </div>
 
       <div className="sticky bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-10 mt-3 md:bottom-4">
-        {abierta ? (
+        {abierta && conv.telefono ? (
           <>
             {quedan < 4 && (
               <p className="mb-2 rounded-xl bg-amber-50 px-3 py-2 text-xs font-medium text-amber-900">
@@ -173,7 +174,9 @@ export default async function ChatPage({ params }: PageProps<"/whatsapp/[id]">) 
           </>
         ) : (
           <div className="rounded-2xl border border-gray-200 bg-white p-3 text-sm text-gray-700 shadow-sm">
-            {conv.ultimo_entrante_at
+            {!conv.telefono
+              ? "Este cliente usa nombre de usuario y no muestra su número, así que desde aquí no se le puede responder. Respóndele desde WhatsApp Business en el celular."
+              : conv.ultimo_entrante_at
               ? "Pasaron más de 24 horas desde el último mensaje del cliente, así que desde aquí ya no se puede responder. Escríbele desde WhatsApp Business en el celular (eso sigue siendo gratis)."
               : "Este cliente todavía no te ha escrito. Escríbele desde WhatsApp Business en el celular."}
           </div>
