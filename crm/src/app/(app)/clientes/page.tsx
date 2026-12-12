@@ -67,8 +67,12 @@ export default async function ClientesPage({ searchParams }: PageProps<"/cliente
                       {esAdmin && c.campanas ? ` · ${c.campanas.nombre}` : ""}
                     </p>
                   </div>
-                  <span className="shrink-0 rounded-full bg-gray-100 px-2.5 py-0.5 text-xs font-semibold text-gray-600 tabular-nums">
-                    {n} orden{n === 1 ? "" : "es"}
+                  <span
+                    className="inline-flex shrink-0 items-center gap-1 rounded-full bg-gray-100 px-2 py-0.5 text-xs font-semibold text-gray-600 tabular-nums"
+                    aria-label={`${n} orden${n === 1 ? "" : "es"}`}
+                  >
+                    <Icono nombre="ordenes" className="h-3.5 w-3.5" />
+                    {n}
                   </span>
                   <Icono nombre="derecha" className="h-4 w-4 shrink-0 text-gray-400" />
                 </Link>

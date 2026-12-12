@@ -78,7 +78,12 @@ export function CambioEtapa({ orden, esAdmin }: { orden: Orden; esAdmin: boolean
         </a>
       )}
       {permitidas.length > 0 && (
-        <form action={accion} className="flex gap-2">
+        <details className="group">
+          <summary className="sin-flecha flex min-h-10 cursor-pointer list-none items-center justify-center gap-1 text-sm font-semibold text-gray-500">
+            {puedeSiguiente || orden.etapa === "terminado" ? "Mover a otra etapa" : "Cambiar etapa"}
+            <span className="transition-transform group-open:rotate-180">▾</span>
+          </summary>
+        <form action={accion} className="mt-2 flex gap-2">
           <select name="etapa" defaultValue="" required className={`${claseInput} py-2 text-sm`} aria-label="Mover a otra etapa">
             <option value="" disabled>
               Mover a otra etapa…
@@ -93,6 +98,7 @@ export function CambioEtapa({ orden, esAdmin }: { orden: Orden; esAdmin: boolean
             Mover
           </button>
         </form>
+        </details>
       )}
       <MensajeError error={estado.error} />
     </div>

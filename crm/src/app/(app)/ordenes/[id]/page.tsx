@@ -12,6 +12,7 @@ import { borrarAbono, reabrirOrden } from "../actions";
 import { CambioEtapa, FormAsignacion, FormCedula, FormPerdida, FormTrabajo, PanelCobro } from "./formularios";
 import { Fotos, Repuestos, type Foto, type Repuesto } from "./repuestos-fotos";
 import { BotonesPDF } from "./compartir-comprobante";
+import { PestanasOrden } from "./pestanas";
 
 export const metadata: Metadata = { title: "Orden" };
 
@@ -95,92 +96,30 @@ export default async function OrdenPage({ params, searchParams }: PageProps<"/or
     ? `Hola ${nombreCorto}, te escribimos de Don Segurito para confirmar la revisión de tu ${EQUIPOS[orden.tipo_equipo].toLowerCase()} el ${formatoFechaHora(orden.fecha_revision)}.`
     : `Hola ${nombreCorto}, te escribimos de Don Segurito sobre tu ${EQUIPOS[orden.tipo_equipo].toLowerCase()}.`;
 
-  return (
-    <div className="mx-auto max-w-2xl space-y-4">
-      <Volver href="/ordenes" texto="Órdenes" />
+  const pestanaInicial =
+    orden.etapa === "lead_nuevo" && esAdmin
+      ? "detalles"
+      : ["reparacion_aprobada", "terminado", "cobrado"].includes(orden.etapa)
+        ? "pagos"
+        : "trabajo";
+  const direccion = cliente ? [cliente.direccion, cliente.barrio].filter(Boolean).join(" · ") : "";
+  const nRepuestos = (repuestos.data ?? []).length;
 
-      <div className="flex items-start gap-3">
-        <IconoEquipo tipo={orden.tipo_equipo} className="mt-1" />
-        <div className="min-w-0 flex-1">
-          <p className="text-sm font-semibold text-gray-500">
-            Orden #{orden.numero} · {EQUIPOS[orden.tipo_equipo]}
-          </p>
-          <h1 className="text-2xl font-extrabold text-gray-900">{orden.equipo_o_problema}</h1>
-        </div>
-        <InsigniaEtapa etapa={orden.etapa} />
-      </div>
-
-      <MensajeOk texto={aviso} />
-
-      {cliente && (
-        <Tarjeta titulo="Cliente">
-          <Link href={`/clientes/${cliente.id}`} className="text-lg font-bold text-marca hover:underline">
-            {cliente.nombre}
-          </Link>
-          <p className="text-sm text-gray-600">{formatoTelefono(cliente.telefono_whatsapp)}</p>
-          {(cliente.direccion || cliente.barrio) && (
-            <p className="text-sm text-gray-600">{[cliente.direccion, cliente.barrio].filter(Boolean).join(" · ")}</p>
-          )}
-          {cliente.cedula && !(abierta || esAdmin) && <p className="text-sm text-gray-600">C.C. {cliente.cedula}</p>}
-          <div className="mt-3 flex flex-wrap gap-2">
-            <BotonWhatsApp telefono={cliente.telefono_whatsapp} mensaje={mensajeCita} />
-            <a href={`tel:+${cliente.telefono_whatsapp}`} className={`${claseBotonSecundario} min-h-11 px-3.5 py-2 text-sm`}>
-              <Icono nombre="telefono" className="h-4.5 w-4.5" />
-              Llamar
-            </a>
-          </div>
-          {(abierta || esAdmin) && <FormCedula ordenId={orden.id} cedula={cliente.cedula} />}
-        </Tarjeta>
-      )}
-
-      <Tarjeta titulo="Etapa">
-        <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-gray-600">
-          {orden.tecnicos ? (
-            <span className="flex items-center gap-1.5">
-              <PuntoTecnico color={orden.tecnicos.color} /> {orden.tecnicos.nombre}
-            </span>
-          ) : (
-            <span className="font-semibold text-amber-700">Sin técnico asignado</span>
-          )}
-          {orden.fecha_revision && (
-            <span className="flex items-center gap-1.5">
-              <Icono nombre="calendario" className="h-4 w-4 text-gray-400" /> {formatoFechaHora(orden.fecha_revision)}
-            </span>
-          )}
-          {esAdmin && orden.campanas && <span>Campaña: {orden.campanas.nombre}</span>}
-        </div>
-        <CambioEtapa orden={orden} esAdmin={esAdmin} />
-        {!abierta && esAdmin && (
-          <form action={reabrirOrden.bind(null, orden.id)} className="mt-2">
-            <button className="text-sm font-medium text-marca">
-              Reabrir orden ({orden.etapa === "cobrado" ? "vuelve a Terminado y anula el cobro" : "vuelve a Lead nuevo"})
-            </button>
-          </form>
-        )}
-        {orden.etapa === "perdido" && orden.motivo_perdida && (
-          <p className="mt-2 text-sm text-rose-700">Motivo: {orden.motivo_perdida}</p>
-        )}
-      </Tarjeta>
-
-      {esAdmin && (
-        <Tarjeta titulo="Agenda y asignación">
-          <FormAsignacion orden={orden} tecnicos={tecnicos.data ?? []} campanas={campanas.data ?? []} />
-        </Tarjeta>
-      )}
-
-      <Tarjeta titulo="Diagnóstico y trabajo">
+  const panelTrabajo = (
+    <>
+      <Tarjeta titulo="Diagnóstico y valor del servicio">
         <FormTrabajo orden={orden} editable={puedeEditarTrabajo} />
       </Tarjeta>
-
-      <Tarjeta titulo="Repuestos">
+      <Tarjeta titulo={`Repuestos${nRepuestos ? ` (${nRepuestos})` : ""}`}>
         <Repuestos ordenId={orden.id} repuestos={repuestos.data ?? []} editable={abierta || esAdmin} />
       </Tarjeta>
-
       <Tarjeta titulo={`Fotos (${fotos.length})`}>
         <Fotos ordenId={orden.id} fotos={fotos} editable={abierta || esAdmin} />
       </Tarjeta>
+    </>
+  );
 
-      <div id="cobro" className="scroll-mt-20">
+  const panelPagos = (
         <Tarjeta titulo="Pagos y orden de servicio">
           <dl className="space-y-1.5 text-sm">
             {!huboReparacion && <Fila nombre="Revisión (se cobra solo si no se repara)" valor={formatoCOP(orden.valor_revision_cobrado)} />}
@@ -290,15 +229,130 @@ export default async function OrdenPage({ params, searchParams }: PageProps<"/or
             </div>
           )}
         </Tarjeta>
-      </div>
+  );
 
-      {esAdmin && abierta && (
-        <div id="perdida">
-          <Tarjeta titulo="¿Se perdió?">
-            <FormPerdida orden={orden} />
-          </Tarjeta>
-        </div>
+  const panelDetalles = (
+    <>
+      {cliente && (
+        <Tarjeta titulo="Cliente">
+          <Link href={`/clientes/${cliente.id}`} className="font-bold text-marca hover:underline">
+            {cliente.nombre} →
+          </Link>
+          <p className="text-sm text-gray-600">{formatoTelefono(cliente.telefono_whatsapp)}</p>
+          {direccion && <p className="text-sm text-gray-600">{direccion}</p>}
+          {cliente.cedula && !(abierta || esAdmin) && <p className="text-sm text-gray-600">C.C. {cliente.cedula}</p>}
+          {(abierta || esAdmin) && <FormCedula ordenId={orden.id} cedula={cliente.cedula} />}
+        </Tarjeta>
       )}
+      {esAdmin && (
+        <Tarjeta titulo="Agenda y asignación">
+          {orden.campanas && <p className="mb-3 text-sm text-gray-500">Llegó por la campaña: {orden.campanas.nombre}</p>}
+          <FormAsignacion orden={orden} tecnicos={tecnicos.data ?? []} campanas={campanas.data ?? []} />
+        </Tarjeta>
+      )}
+      {esAdmin && abierta && (
+        <Tarjeta titulo="¿Se perdió?">
+          <FormPerdida orden={orden} />
+        </Tarjeta>
+      )}
+      {!abierta && esAdmin && (
+        <form action={reabrirOrden.bind(null, orden.id)} className="tarjeta p-4">
+          <button className="text-sm font-semibold text-marca">
+            Reabrir orden ({orden.etapa === "cobrado" ? "vuelve a Terminado y anula el cobro" : "vuelve a Lead nuevo"})
+          </button>
+        </form>
+      )}
+    </>
+  );
+
+  return (
+    <div className="mx-auto max-w-2xl space-y-4">
+      <Volver href="/ordenes" texto="Órdenes" />
+
+      {/* Lo principal: quién, qué, cuándo, y qué sigue */}
+      <section className="tarjeta overflow-hidden">
+        <div className="p-4">
+          <div className="flex items-center justify-between gap-2">
+            <p className="flex min-w-0 items-center gap-2 text-sm font-semibold text-gray-500">
+              <IconoEquipo tipo={orden.tipo_equipo} className="h-8 w-8" />
+              <span className="truncate">
+                #{orden.numero} · {EQUIPOS[orden.tipo_equipo]}
+              </span>
+            </p>
+            <InsigniaEtapa etapa={orden.etapa} />
+          </div>
+          <h1 className="mt-2 text-xl font-extrabold leading-tight text-gray-900">{cliente?.nombre ?? "Sin cliente"}</h1>
+          <p className="mt-0.5 text-[15px] text-gray-600">{orden.equipo_o_problema}</p>
+
+          <ul className="mt-3 space-y-1.5 text-sm text-gray-700">
+            <li className="flex items-center gap-2">
+              {orden.tecnicos ? (
+                <>
+                  <PuntoTecnico color={orden.tecnicos.color} /> {orden.tecnicos.nombre}
+                </>
+              ) : (
+                <span className="font-semibold text-amber-700">Sin técnico asignado</span>
+              )}
+            </li>
+            {orden.fecha_revision && (
+              <li className="flex items-center gap-2">
+                <Icono nombre="calendario" className="h-4 w-4 shrink-0 text-gray-400" /> {formatoFechaHora(orden.fecha_revision)}
+              </li>
+            )}
+            {direccion && (
+              <li className="flex items-start gap-2">
+                <Icono nombre="ubicacion" className="mt-0.5 h-4 w-4 shrink-0 text-gray-400" />
+                <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${direccion}, Cali`)}`} target="_blank" rel="noopener noreferrer" className="text-marca">
+                  {direccion}
+                </a>
+              </li>
+            )}
+          </ul>
+
+          {cliente && (
+            <div className="mt-4 grid grid-cols-2 gap-2">
+              <BotonWhatsApp telefono={cliente.telefono_whatsapp} mensaje={mensajeCita} texto="WhatsApp" />
+              <a href={`tel:+${cliente.telefono_whatsapp}`} className={`${claseBotonSecundario} min-h-11 px-3.5 py-2 text-sm`}>
+                <Icono nombre="telefono" className="h-4.5 w-4.5" />
+                Llamar
+              </a>
+            </div>
+          )}
+        </div>
+
+        {(huboReparacion || cobrada) && (
+          <a href="#pagos" className="flex items-center justify-between border-t border-gray-100 bg-gray-50 px-4 py-3 text-sm">
+            <span className="text-gray-600">
+              Total <b className="text-gray-900 tabular-nums">{formatoCOP(total)}</b>
+            </span>
+            {cobrada ? (
+              <span className="font-bold text-emerald-700">Pagada ✓</span>
+            ) : (
+              <span className="text-gray-600">
+                Saldo <b className="text-base text-gray-900 tabular-nums">{formatoCOP(saldo)}</b>
+              </span>
+            )}
+          </a>
+        )}
+
+        {(abierta || orden.etapa === "perdido") && (
+          <div className="border-t border-gray-100 p-4">
+            <CambioEtapa orden={orden} esAdmin={esAdmin} />
+            {orden.etapa === "perdido" && orden.motivo_perdida && <p className="text-sm text-rose-700">Motivo: {orden.motivo_perdida}</p>}
+          </div>
+        )}
+      </section>
+
+      <MensajeOk texto={aviso} />
+
+      <PestanasOrden
+        inicial={pestanaInicial}
+        pestanas={[
+          { id: "trabajo", titulo: "Trabajo", nota: fotos.length || nRepuestos ? `${nRepuestos} rep. · ${fotos.length} fotos` : undefined, contenido: panelTrabajo },
+          { id: "pagos", titulo: "Pagos", nota: cobrada ? "pagada" : huboReparacion ? `saldo ${formatoCOP(saldo)}` : undefined, contenido: panelPagos },
+          { id: "detalles", titulo: "Detalles", contenido: panelDetalles },
+        ]}
+      />
     </div>
   );
 }
