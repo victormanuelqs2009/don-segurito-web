@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireUsuario } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
+import { whatsappConfigurado } from "@/lib/whatsapp";
 import { EQUIPOS, formatoCOP, formatoFechaCorta, formatoFechaHora, formatoHora, formatoTelefono, METODOS_PAGO, totalAlCobrar } from "@/lib/formato";
 import type { MetodoPago } from "@/lib/tipos";
 import type { Campana, Cliente, Orden, TecnicoResumen } from "@/lib/tipos";
@@ -30,6 +31,7 @@ const AVISOS: Record<string, string> = {
 export default async function OrdenPage({ params, searchParams }: PageProps<"/ordenes/[id]">) {
   const usuario = await requireUsuario();
   const esAdmin = usuario.rol === "admin";
+  const whatsappDirecto = esAdmin && whatsappConfigurado();
   const { id } = await params;
   const sp = await searchParams;
   const supabase = await createClient();
@@ -166,6 +168,7 @@ export default async function OrdenPage({ params, searchParams }: PageProps<"/or
                     {cliente && (
                       <BotonesPDF
                         compacto
+                        directo={whatsappDirecto ? { ordenId: orden.id, pagoId: p.id } : undefined}
                         url={`/ordenes/${orden.id}/orden-servicio?pago=${p.id}`}
                         archivo={`abono-${orden.numero}-${i + 1}-don-segurito.pdf`}
                         telefono={cliente.telefono_whatsapp}
@@ -216,6 +219,7 @@ export default async function OrdenPage({ params, searchParams }: PageProps<"/or
                     : "Con el valor, los abonos, el saldo y la cuenta para transferir. Cuando se cobre, la misma orden sale como pagada."}
                 </p>
                 <BotonesPDF
+                  directo={whatsappDirecto ? { ordenId: orden.id } : undefined}
                   url={`/ordenes/${orden.id}/orden-servicio`}
                   archivo={`orden-servicio-${orden.numero}-don-segurito.pdf`}
                   telefono={cliente.telefono_whatsapp}

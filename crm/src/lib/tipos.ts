@@ -88,6 +88,8 @@ export interface WaConversacion {
   ultimo_at: string | null;
   ultimo_entrante_at: string | null;
   no_leidos: number;
+  asignado_a: string | null;
+  etiquetas: string[];
 }
 
 export type EstadoWa = "recibido" | "pendiente" | "enviado" | "entregado" | "leido" | "fallido";
@@ -103,4 +105,5 @@ export interface WaMensaje {
   error: string | null;
   origen: string | null;
   enviado_at: string;
+  responde_a?: string | null;
 }

@@ -7,23 +7,28 @@ import { Bandeja, type ChatLista } from "./bandeja";
 export const maxDuration = 60;
 
 export default async function WhatsAppLayout({ children }: LayoutProps<"/whatsapp">) {
-  await requireAdmin();
+  const yo = await requireAdmin();
   const supabase = await createClient();
-  const { data } = await supabase
+  const [{ data }, { data: equipo }] = await Promise.all([
+    supabase
     .from("wa_conversaciones")
-    .select("id, telefono, usuario, nombre, ultimo_texto, ultimo_at, no_leidos, cliente_id, clientes(nombre), campanas(nombre)")
+    .select("id, telefono, usuario, nombre, ultimo_texto, ultimo_at, no_leidos, cliente_id, asignado_a, etiquetas, clientes(nombre), campanas(nombre)")
     .order("ultimo_at", { ascending: false, nullsFirst: false })
     .limit(300)
-    .returns<(Omit<ChatLista, "clienteNombre" | "campana"> & { clientes: { nombre: string } | null; campanas: { nombre: string } | null })[]>();
+    .returns<(Omit<ChatLista, "clienteNombre" | "campana"> & { clientes: { nombre: string } | null; campanas: { nombre: string } | null })[]>(),
+    supabase.from("profiles").select("id, nombre").eq("rol", "admin"),
+  ]);
+  const nombres = Object.fromEntries((equipo ?? []).map((u) => [u.id as string, (u.nombre as string) || "?"]));
 
   const chats: ChatLista[] = (data ?? []).map(({ clientes, campanas, ...c }) => ({
     ...c,
     clienteNombre: clientes?.nombre ?? null,
     campana: campanas?.nombre ?? null,
+    asignadoNombre: c.asignado_a ? (nombres[c.asignado_a] ?? null) : null,
   }));
 
   return (
-    <Bandeja chats={chats} conectado={whatsappConfigurado() && webhookConfigurado()} puedeTraer={whatsappConfigurado()}>
+    <Bandeja yo={yo.id} chats={chats} conectado={whatsappConfigurado() && webhookConfigurado()} puedeTraer={whatsappConfigurado()}>
       {children}
     </Bandeja>
   );

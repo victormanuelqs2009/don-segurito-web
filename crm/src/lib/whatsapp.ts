@@ -75,8 +75,11 @@ async function enviar(para: string, contenido: Record<string, unknown>): Promise
   }
 }
 
-export function enviarTexto(para: string, texto: string): Promise<RespuestaEnvio> {
-  return enviar(para, { type: "text", text: { body: texto, preview_url: true } });
+/** Responder citando: WhatsApp muestra el mensaje citado encima. */
+const cita = (responderA?: string | null) => (responderA ? { context: { message_id: responderA } } : {});
+
+export function enviarTexto(para: string, texto: string, responderA?: string | null): Promise<RespuestaEnvio> {
+  return enviar(para, { type: "text", text: { body: texto, preview_url: true }, ...cita(responderA) });
 }
 
 async function subir(archivo: File, tipo: string, nombre: string): Promise<{ id: string } | { error: string }> {
@@ -89,24 +92,36 @@ async function subir(archivo: File, tipo: string, nombre: string): Promise<{ id:
   return status >= 300 || !id ? { error: mensajeDeError(status, cuerpo) } : { id };
 }
 
-export async function enviarFoto(para: string, foto: File, pie?: string): Promise<RespuestaEnvio> {
+export async function enviarFoto(para: string, foto: File, pie?: string, responderA?: string | null): Promise<RespuestaEnvio> {
   try {
     const s = await subir(foto, foto.type || "image/jpeg", foto.name || "foto.jpg");
     if ("error" in s) return { ok: false, error: s.error };
-    const r = await enviar(para, { type: "image", image: { id: s.id, ...(pie ? { caption: pie } : {}) } });
+    const r = await enviar(para, { type: "image", image: { id: s.id, ...(pie ? { caption: pie } : {}) }, ...cita(responderA) });
     return r.ok ? { ...r, mediaId: s.id } : r;
   } catch {
     return { ok: false, error: "No se pudo subir la foto. Intenta de nuevo." };
   }
 }
 
+/** Un PDF (orden de servicio, recibo de abono) con su mensaje. */
+export async function enviarDocumento(para: string, pdf: Uint8Array, nombre: string, pie?: string): Promise<RespuestaEnvio> {
+  try {
+    const s = await subir(new File([pdf as BlobPart], nombre, { type: "application/pdf" }), "application/pdf", nombre);
+    if ("error" in s) return { ok: false, error: s.error };
+    const r = await enviar(para, { type: "document", document: { id: s.id, filename: nombre, ...(pie ? { caption: pie } : {}) } });
+    return r.ok ? { ...r, mediaId: s.id } : r;
+  } catch {
+    return { ok: false, error: "No se pudo subir el PDF. Intenta de nuevo." };
+  }
+}
+
 /** Nota de voz: ogg/opus sale como nota de voz; mp3 como audio normal. */
-export async function enviarAudio(para: string, audio: File): Promise<RespuestaEnvio> {
+export async function enviarAudio(para: string, audio: File, responderA?: string | null): Promise<RespuestaEnvio> {
   try {
     const ogg = audio.type.startsWith("audio/ogg");
     const s = await subir(audio, ogg ? "audio/ogg" : "audio/mpeg", ogg ? "nota.ogg" : "nota.mp3");
     if ("error" in s) return { ok: false, error: s.error };
-    const r = await enviar(para, { type: "audio", audio: { id: s.id, ...(ogg ? { voice: true } : {}) } });
+    const r = await enviar(para, { type: "audio", audio: { id: s.id, ...(ogg ? { voice: true } : {}) }, ...cita(responderA) });
     return r.ok ? { ...r, mediaId: s.id } : r;
   } catch {
     return { ok: false, error: "No se pudo subir el audio. Intenta de nuevo." };
@@ -134,6 +149,8 @@ export interface MensajeWebhook {
   anuncioId: string | null;
   anuncioTitulo: string | null;
   kapsoConversacionId: string | null;
+  /** wamid del mensaje que este cita (responder citando). */
+  respondeA: string | null;
 }
 
 type Obj = Record<string, unknown>;
@@ -236,6 +253,7 @@ function unMensaje(item: Obj, evento: string | null): MensajeWebhook | null {
     anuncioId: esAnuncio ? str(ref.source_id) : null,
     anuncioTitulo: esAnuncio ? (str(ref.headline) ?? str(ref.body)) : null,
     kapsoConversacionId: str(conv.id),
+    respondeA: str(obj(m.context).id),
   };
 }
 
@@ -303,6 +321,7 @@ export function paraImportar(m: MensajeWebhook) {
     usuario_id: m.usuarioId,
     usuario: m.usuario,
     kapso_conversacion_id: m.kapsoConversacionId,
+    responde_a: m.respondeA,
   };
 }
 
