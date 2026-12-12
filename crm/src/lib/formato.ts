@@ -26,6 +26,12 @@ export function formatoFechaHora(iso: string | null | undefined): string {
   }).format(new Date(iso));
 }
 
+/** "12 dic" en hora de Bogotá. */
+export function formatoFechaCorta(iso: string | null | undefined): string {
+  if (!iso) return "";
+  return new Intl.DateTimeFormat("es-CO", { timeZone: ZONA_HORARIA, day: "numeric", month: "short" }).format(new Date(iso)).replace(".", "");
+}
+
 export function formatoHora(iso: string | null | undefined): string {
   if (!iso) return "";
   return new Intl.DateTimeFormat("es-CO", {

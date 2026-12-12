@@ -105,7 +105,7 @@ export default async function AdministracionPage() {
                     <p className="truncate text-xs text-gray-500">
                       Comisión:{" "}
                       {t.tipo_comision === "porcentaje_mano_obra"
-                        ? `${t.valor_comision}% de la mano de obra`
+                        ? `${t.valor_comision}% del valor del servicio`
                         : `$ ${t.valor_comision.toLocaleString("es-CO")} por orden`}
                       {" · "}
                       {t.profile_id ? `usuario: ${nombreDeAcceso((usuarios ?? []).find((u) => u.id === t.profile_id)?.email)}` : "sin usuario"}

@@ -123,7 +123,7 @@ export function ComprobantePDF({ d }: { d: DatosComprobante }) {
           </View>
           {o.valor_mano_obra > 0 && (
             <View style={s.fila}>
-              <Text style={s.col1}>Mano de obra</Text>
+              <Text style={s.col1}>Valor del servicio</Text>
               <Text style={s.colN}>1</Text>
               <Text style={s.colV}>{formatoCOP(o.valor_mano_obra)}</Text>
             </View>

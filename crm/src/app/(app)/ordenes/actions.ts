@@ -60,7 +60,6 @@ export async function guardarAsignacion(id: string, _prev: EstadoAccion, formDat
   const cambios: Record<string, unknown> = {
     tecnico_id,
     fecha_revision,
-    valor_revision: aPesos(formData.get("valor_revision")),
     campana_id: String(formData.get("campana_id") ?? "") || null,
     tipo_equipo: (String(formData.get("tipo_equipo") ?? "") || "lavadora") as TipoEquipo,
     equipo_o_problema: String(formData.get("equipo_o_problema") ?? "").trim(),
@@ -213,24 +212,36 @@ export async function reprogramarCita(ordenId: string, fechaIso: string | null, 
   return { ok: "Cita guardada." };
 }
 
-/** Datos de la orden de servicio: abono del cliente y su cédula (admin o técnico asignado). */
-export async function guardarOrdenServicio(id: string, _prev: EstadoAccion, formData: FormData): Promise<EstadoAccion> {
+/** Cédula del cliente de la orden (admin o técnico asignado con la orden abierta). */
+export async function guardarCedulaCliente(id: string, _prev: EstadoAccion, formData: FormData): Promise<EstadoAccion> {
   await requireUsuario();
-  const abono = aPesos(formData.get("abono"));
   const cedula = String(formData.get("cedula") ?? "").trim();
   if (cedula && !/^[0-9A-Za-z.\- ]{3,20}$/.test(cedula)) return { error: "Revisa la cédula: solo números, puntos o guiones." };
   const supabase = await createClient();
-  const { data: o } = await supabase.from("ordenes").select("total_cobrado, valor_revision_cobrado, valor_mano_obra, total_repuestos_cliente").eq("id", id).maybeSingle();
-  if (!o) return { error: "No se encontró la orden o no tienes permiso." };
-  const total = o.valor_mano_obra > 0 || o.total_repuestos_cliente > 0 ? o.total_cobrado - o.valor_revision_cobrado : o.total_cobrado;
-  if (abono > total) return { error: "El abono no puede ser mayor que el total." };
-
-  const [{ error, count }, ced] = await Promise.all([
-    supabase.from("ordenes").update({ abono }, { count: "exact" }).eq("id", id),
-    supabase.rpc("guardar_cedula_cliente", { p_orden_id: id, p_cedula: cedula }),
-  ]);
-  if (error || ced.error) return { error: mensajeDeErrorDb(error ?? ced.error) };
-  if (!count) return { error: "No se encontró la orden o no tienes permiso." };
+  const { error } = await supabase.rpc("guardar_cedula_cliente", { p_orden_id: id, p_cedula: cedula });
+  if (error) return { error: mensajeDeErrorDb(error) };
   refrescar(id);
-  return { ok: "Listo. Ya puedes ver o enviar la orden de servicio." };
+  return { ok: "Cédula guardada." };
+}
+
+/** Registra un abono del cliente (queda en el historial con su método de pago). */
+export async function registrarAbono(id: string, _prev: EstadoAccion, formData: FormData): Promise<EstadoAccion> {
+  await requireUsuario();
+  const valor = aPesos(formData.get("valor"));
+  const metodo = String(formData.get("metodo") ?? "") as MetodoPago;
+  if (!valor) return { error: "Escribe el valor del abono." };
+  if (!metodo) return { error: "Elige cómo pagó: efectivo, transferencia, Nequi o Daviplata." };
+  const supabase = await createClient();
+  const { error } = await supabase.from("orden_pagos").insert({ orden_id: id, valor, metodo });
+  if (error) return { error: mensajeDeErrorDb(error) };
+  refrescar(id);
+  return { ok: "Abono guardado. Ya puedes descargar o enviar su orden de servicio." };
+}
+
+/** Borra un abono mal registrado (solo admin). */
+export async function borrarAbono(ordenId: string, pagoId: string): Promise<void> {
+  await requireAdmin();
+  const supabase = await createClient();
+  await supabase.from("orden_pagos").delete().eq("id", pagoId).eq("orden_id", ordenId);
+  refrescar(ordenId);
 }

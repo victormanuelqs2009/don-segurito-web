@@ -12,7 +12,6 @@ import {
   requiereComprobante,
   siguienteEtapa,
   etapaInfo,
-  totalAlCobrar,
 } from "@/lib/formato";
 import type { Campana, Etapa, MetodoPago, Orden, TecnicoResumen } from "@/lib/tipos";
 import { claseBoton, claseBotonSecundario, claseInput, Etiqueta, MensajeError, MensajeOk } from "@/components/ui";
@@ -21,7 +20,8 @@ import {
   cambiarEtapaForm,
   cobrarOrden,
   guardarAsignacion,
-  guardarOrdenServicio,
+  guardarCedulaCliente,
+  registrarAbono,
   guardarTrabajo,
   marcarPerdida,
   type EstadoAccion,
@@ -143,10 +143,6 @@ export function FormAsignacion({
             <option value="otro">Otro</option>
           </select>
         </div>
-        <div>
-          <Etiqueta htmlFor="valor_revision">Valor de la revisión</Etiqueta>
-          <CampoPesos id="valor_revision" name="valor_revision" defaultValue={orden.valor_revision} />
-        </div>
       </div>
       <div>
         <Etiqueta htmlFor="equipo_o_problema">Equipo o problema</Etiqueta>
@@ -182,7 +178,7 @@ export function FormTrabajo({ orden, editable }: { orden: Orden; editable: boole
         <textarea id="diagnostico" name="diagnostico" rows={3} disabled={!editable} defaultValue={orden.diagnostico ?? ""} className={claseInput} />
       </div>
       <div>
-        <Etiqueta htmlFor="valor_mano_obra">Mano de obra</Etiqueta>
+        <Etiqueta htmlFor="valor_mano_obra">Valor del servicio</Etiqueta>
         <CampoPesos id="valor_mano_obra" name="valor_mano_obra" defaultValue={orden.valor_mano_obra} disabled={!editable} />
       </div>
       <div>
@@ -209,7 +205,7 @@ export function FormTrabajo({ orden, editable }: { orden: Orden; editable: boole
   );
 }
 
-export function FormCobro({ orden }: { orden: Orden }) {
+export function FormCobro({ orden, saldo }: { orden: Orden; saldo: number }) {
   const [estado, accion, enviando] = useActionState(cobrarOrden.bind(null, orden.id), inicial);
   const [metodo, setMetodo] = useState<MetodoPago | "">("");
   const [ruta, setRuta] = useState("");
@@ -238,14 +234,24 @@ export function FormCobro({ orden }: { orden: Orden }) {
   }
 
   const necesita = requiereComprobante(metodo || null);
+  if (saldo === 0 && orden.abono > 0) {
+    return (
+      <form action={accion} className="space-y-3">
+        <p className="text-sm text-gray-600">El cliente ya pagó todo con abonos. Marca la orden como cobrada para cerrarla.</p>
+        <input type="hidden" name="metodo_pago" value="otro" />
+        <MensajeError error={estado.error} />
+        <MensajeOk texto={estado.ok} />
+        <button disabled={enviando} className={`${claseBoton} w-full bg-emerald-600 active:bg-emerald-700`}>
+          {enviando ? "Guardando…" : "Marcar como cobrada"}
+        </button>
+      </form>
+    );
+  }
   return (
     <form action={accion} className="space-y-3">
       <p className="text-sm text-gray-600">
-        Total a cobrar: <b className="text-lg text-gray-900">{formatoCOP(totalAlCobrar(orden))}</b>
+        {orden.abono > 0 ? "Saldo a cobrar" : "Total a cobrar"}: <b className="text-lg text-gray-900">{formatoCOP(saldo)}</b>
       </p>
-      {totalAlCobrar(orden) !== orden.total_cobrado && (
-        <p className="text-xs text-gray-500">Hubo reparación, así que la revisión no se cobra.</p>
-      )}
       <input type="hidden" name="metodo_pago" value={metodo} />
       <input type="hidden" name="comprobante_pago_path" value={necesita ? ruta : ""} />
       <div>
@@ -295,8 +301,98 @@ export function FormCobro({ orden }: { orden: Orden }) {
         disabled={enviando || subiendo || !metodo || (necesita && !ruta)}
         className={`${claseBoton} w-full bg-emerald-600 active:bg-emerald-700`}
       >
-        {enviando ? "Guardando…" : "Marcar como cobrada"}
+        {enviando ? "Guardando…" : `Cobrar ${formatoCOP(saldo)} y cerrar la orden`}
       </button>
+    </form>
+  );
+}
+
+const METODOS_ABONO = METODOS_PAGO.filter((m) => m.valor !== "otro");
+
+export function FormAbono({ orden, saldo }: { orden: Orden; saldo: number }) {
+  const [estado, accion, enviando] = useActionState(registrarAbono.bind(null, orden.id), inicial);
+  const [metodo, setMetodo] = useState<MetodoPago | "">("");
+  return (
+    <form action={accion} className="space-y-3" key={orden.abono}>
+      <div>
+        <Etiqueta htmlFor="abono-valor">Valor del abono</Etiqueta>
+        <CampoPesos id="abono-valor" name="valor" defaultValue={0} />
+        <p className="mt-1 text-xs text-gray-500">Saldo pendiente: {formatoCOP(saldo)}</p>
+      </div>
+      <input type="hidden" name="metodo" value={metodo} />
+      <div>
+        <span className="mb-1 block text-sm font-medium text-gray-700">¿Cómo pagó?</span>
+        <div className="grid grid-cols-2 gap-2 min-[400px]:grid-cols-4">
+          {METODOS_ABONO.map((m) => (
+            <button
+              key={m.valor}
+              type="button"
+              aria-pressed={metodo === m.valor}
+              onClick={() => setMetodo(m.valor)}
+              className={`rounded-xl border px-2 py-2.5 text-sm font-medium ${metodo === m.valor ? "border-marca bg-marca-claro text-marca-oscuro" : "border-gray-300 bg-white text-gray-700"}`}
+            >
+              {m.nombre}
+            </button>
+          ))}
+        </div>
+      </div>
+      <MensajeError error={estado.error} />
+      <MensajeOk texto={estado.ok} />
+      <button disabled={enviando || !metodo} className={`${claseBoton} w-full`}>
+        {enviando ? "Guardando…" : "Guardar abono"}
+      </button>
+    </form>
+  );
+}
+
+/** Abono o cobro final, en el mismo lugar. */
+export function PanelCobro({ orden, saldo, soloCobro }: { orden: Orden; saldo: number; soloCobro?: boolean }) {
+  if (soloCobro) return <FormCobro orden={orden} saldo={saldo} />;
+  return <Pestanas orden={orden} saldo={saldo} />;
+}
+
+function Pestanas({ orden, saldo }: { orden: Orden; saldo: number }) {
+  const [modo, setModo] = useState<"abono" | "cobro">(orden.etapa === "terminado" || saldo === 0 ? "cobro" : "abono");
+  return (
+    <div className="space-y-3">
+      <div className="grid grid-cols-2 gap-1 rounded-xl bg-gray-100 p-1" role="tablist">
+        {(
+          [
+            ["abono", "Registrar abono"],
+            ["cobro", saldo === 0 ? "Cerrar orden" : "Cobrar saldo"],
+          ] as const
+        ).map(([v, t]) => (
+          <button
+            key={v}
+            type="button"
+            role="tab"
+            aria-selected={modo === v}
+            onClick={() => setModo(v)}
+            disabled={v === "abono" && saldo === 0}
+            className={`min-h-10 rounded-lg text-sm font-semibold disabled:opacity-40 ${modo === v ? "bg-white text-gray-900 shadow-sm" : "text-gray-600"}`}
+          >
+            {t}
+          </button>
+        ))}
+      </div>
+      {modo === "abono" ? <FormAbono orden={orden} saldo={saldo} /> : <FormCobro orden={orden} saldo={saldo} />}
+    </div>
+  );
+}
+
+export function FormCedula({ ordenId, cedula }: { ordenId: string; cedula: string | null }) {
+  const [estado, accion, enviando] = useActionState(guardarCedulaCliente.bind(null, ordenId), inicial);
+  return (
+    <form action={accion} className="mt-3 space-y-1.5">
+      <Etiqueta htmlFor="cedula-cliente">Cédula del cliente</Etiqueta>
+      <div className="flex gap-2">
+        <input id="cedula-cliente" name="cedula" inputMode="numeric" defaultValue={cedula ?? ""} placeholder="Sale en la orden de servicio" className={claseInput} />
+        <button disabled={enviando} className={`${claseBotonSecundario} shrink-0 px-4`}>
+          {enviando ? "…" : "Guardar"}
+        </button>
+      </div>
+      <MensajeError error={estado.error} />
+      <MensajeOk texto={estado.ok} />
     </form>
   );
 }
@@ -323,27 +419,3 @@ export function FormPerdida({ orden }: { orden: Orden }) {
 }
 
 export type { Etapa };
-
-export function FormOrdenServicio({ orden, cedula, total }: { orden: Orden; cedula: string | null; total: number }) {
-  const [estado, accion, enviando] = useActionState(guardarOrdenServicio.bind(null, orden.id), inicial);
-  return (
-    <form action={accion} className="space-y-3">
-      <div className="grid gap-3 sm:grid-cols-2">
-        <div>
-          <Etiqueta htmlFor="os-cedula">Cédula del cliente</Etiqueta>
-          <input id="os-cedula" name="cedula" inputMode="numeric" defaultValue={cedula ?? ""} className={claseInput} />
-        </div>
-        <div>
-          <Etiqueta htmlFor="os-abono">Abono del cliente</Etiqueta>
-          <CampoPesos id="os-abono" name="abono" defaultValue={orden.abono} />
-        </div>
-      </div>
-      <p className="text-xs text-gray-500">Total de la reparación: {formatoCOP(total)}. El saldo es el total menos el abono.</p>
-      <MensajeError error={estado.error} />
-      <MensajeOk texto={estado.ok} />
-      <button disabled={enviando} className={`${claseBotonSecundario} w-full`}>
-        {enviando ? "Guardando…" : "Guardar cédula y abono"}
-      </button>
-    </form>
-  );
-}

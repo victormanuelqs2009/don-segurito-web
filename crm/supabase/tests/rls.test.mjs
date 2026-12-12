@@ -217,22 +217,49 @@ describe("técnico: escritura", () => {
     });
   });
 
-  test("orden de servicio: registra abono y la cédula del cliente solo en sus órdenes abiertas", async () => {
+  test("orden de servicio: abonos con método y cédula del cliente solo en sus órdenes abiertas", async () => {
     const propia = await ordenDe(ids.t1, "revision_agendada");
     const ajena = await ordenDe(ids.t2, "revisado");
     await as(ids.tec1, async (c) => {
-      const r = await c.query("update ordenes set abono = 50000, etapa = 'reparacion_aprobada' where id = $1 returning abono", [propia]);
-      assert.equal(r.rows[0].abono, 50000);
+      await c.query("update ordenes set valor_mano_obra = 200000, etapa = 'reparacion_aprobada' where id = $1", [propia]);
+      // El abono no se escribe a mano: solo con registros de pago.
+      await c.query("update ordenes set abono = 999 where id = $1", [propia]);
+      await c.query("insert into orden_pagos (orden_id, valor, metodo) values ($1, 50000, 'efectivo')", [propia]);
+      await c.query("insert into orden_pagos (orden_id, valor, metodo) values ($1, 30000, 'nequi')", [propia]);
+      const o = await c.query("select abono, total_cobrado from ordenes where id = $1", [propia]);
+      assert.equal(o.rows[0].abono, 80000);
+      assert.equal(await count(c, "select count(*) as n from orden_pagos where orden_id = $1", [propia]), 2);
       await c.query("select public.guardar_cedula_cliente($1, ' 1.144.555.666 ')", [propia]);
       const ced = await c.query("select cl.cedula from clientes cl join ordenes o on o.cliente_id = cl.id where o.id = $1", [propia]);
       assert.equal(ced.rows[0].cedula, "1.144.555.666");
+    });
+    await as(ids.tec1, async (c) => {
+      await c.query("update ordenes set valor_mano_obra = 100000 where id = $1", [propia]);
+      await assert.rejects(c.query("insert into orden_pagos (orden_id, valor, metodo) values ($1, 150000, 'efectivo')", [propia]), /pasa del total/);
+    });
+    await as(ids.tec1, async (c) => {
+      await assert.rejects(c.query("insert into orden_pagos (orden_id, valor, metodo) values ($1, 1000, 'efectivo')", [ajena]), /No puedes modificar/);
+    });
+    await as(ids.tec1, async (c) => {
       await assert.rejects(c.query("select public.guardar_cedula_cliente($1, '123456')", [ajena]), /No puedes modificar/);
     });
     await as(ids.tec1, async (c) => {
-      await assert.rejects(c.query("update ordenes set abono = -1 where id = $1", [propia]), /abono_check/);
+      const r = await c.query("delete from orden_pagos where orden_id = $1", [propia]);
+      assert.equal(r.rowCount, 0, "el técnico no borra abonos");
     });
     await as(null, async (c) => {
       await assert.rejects(c.query("select public.guardar_cedula_cliente($1, '123456')", [propia]), /permission denied/);
+    });
+  });
+
+  test("el admin borra un abono y el total abonado se recalcula", async () => {
+    const orden = await ordenDe(ids.t1, "revision_agendada");
+    await as(ids.admin, async (c) => {
+      await c.query("update ordenes set valor_mano_obra = 100000 where id = $1", [orden]);
+      const p = await c.query("insert into orden_pagos (orden_id, valor, metodo) values ($1, 40000, 'transferencia') returning id", [orden]);
+      await c.query("delete from orden_pagos where id = $1", [p.rows[0].id]);
+      const o = await c.query("select abono from ordenes where id = $1", [orden]);
+      assert.equal(o.rows[0].abono, 0);
     });
   });
 
