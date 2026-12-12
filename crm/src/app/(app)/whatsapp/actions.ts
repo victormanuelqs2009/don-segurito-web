@@ -122,22 +122,23 @@ export interface EstadoHistorial {
   chats?: number;
 }
 
-/** Sincroniza los chats con WhatsApp (lo llama la bandeja sola al abrirse y el botón). */
+/** Migra los chats que ya había en WhatsApp (botón de la bandeja; se llama varias veces hasta terminar). */
 export async function traerHistorial(): Promise<EstadoHistorial> {
   await requireAdmin();
   if (!whatsappConfigurado()) return { error: "WhatsApp aún no está conectado (faltan las llaves de Kapso en Vercel)." };
   const supabase = await createClient();
   const r = await sincronizarWhatsApp(supabase, 40_000);
   if (r.chats) revalidatePath("/whatsapp", "layout");
-  if (r.error) return { error: r.error, faltan: true };
+  if (r.error) return { error: r.error, faltan: true, chats: r.chats };
   if (r.faltan) {
     return {
-      ok: `Sincronicé ${r.chats} chats (${r.mensajes} mensajes). ${r.pausa ? "Kapso pidió una pausa" : "Faltan más"}: sigo en un momento.`,
+      ok: `Migré ${r.chats} chats (${r.mensajes} mensajes). Faltan más.`,
       faltan: true,
       pausa: r.pausa,
+      chats: r.chats,
     };
   }
-  return { ok: r.chats ? `Al día: sincronicé ${r.chats} chats con ${r.mensajes} mensajes.` : "Todo al día." , chats: r.chats };
+  return { ok: r.chats ? `Migré ${r.chats} chats con ${r.mensajes} mensajes.` : "Todo al día.", chats: r.chats };
 }
 
 export async function marcarLeido(conversacionId: string): Promise<void> {
@@ -238,7 +239,6 @@ export async function crearOrdenDesdeChat(
 ): Promise<{ ok: true; ordenId: string } | { ok: false; error: string }> {
   await requireAdmin();
   if (!["revision", "reparacion"].includes(datos.tipo)) return { ok: false, error: "Elige si es revisión o reparación." };
-  if (!datos.problema.trim()) return { ok: false, error: "Describe el equipo o el problema." };
   const fecha = deInputFechaHora(datos.fecha);
   if (datos.tipo === "revision" && !fecha) return { ok: false, error: "Elige la fecha y hora de la revisión." };
 

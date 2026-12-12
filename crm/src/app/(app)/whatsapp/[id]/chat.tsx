@@ -23,7 +23,7 @@ type Props = {
   anuncio: string | null;
   clienteId: string | null;
   nuevoLead: string;
-  nuevaOrden: { problema: string; barrio: string; direccion: string; tecnicos: { id: string; nombre: string }[] } | null;
+  nuevaOrden: { textoCliente: string; barrio: string; direccion: string; tecnicos: { id: string; nombre: string }[] } | null;
   ordenes: { id: string; texto: string }[];
   ultimoEntranteAt: string | null;
   noLeidos: number;
@@ -91,7 +91,7 @@ function Burbuja({
   const srcAudio = audio ?? (TIPOS_AUDIO.has(m.tipo) && !sinArchivo ? ruta : null);
   const archivo = TIPOS_ARCHIVO.has(m.tipo) && ruta;
   const texto = srcFoto
-    ? (m.texto ?? "").replace(/^📷 Foto( · )?/, "")
+    ? (m.texto ?? "").replace(/^📷 Foto( · )?/, "").replace(/^\s*(image|sticker)s? attached\s*\([^)]*\)\s*(\[[^\]]*\])?\s*(URL:\s*\S+)?/i, "")
     : srcAudio
       ? (m.texto ?? "").replace(/^🎤 Audio( · )?/, "")
       : m.texto;
@@ -117,7 +117,7 @@ function Burbuja({
               alt="Foto del chat"
               loading="lazy"
               onError={() => setSinArchivo(true)}
-              className={`max-h-80 w-full object-cover ${m.tipo === "sticker" ? "max-w-40 bg-transparent" : ""}`}
+              className={`block max-h-80 max-w-full object-cover ${m.tipo === "sticker" ? "w-40 bg-transparent" : "w-64 sm:w-72"}`}
             />
           </a>
         )}
@@ -374,10 +374,9 @@ export function Chat(p: Props) {
         </div>
         {p.nuevaOrden && <CrearOrden conversacionId={p.id} {...p.nuevaOrden} />}
         {p.clienteId ? (
-          <Link href={`/clientes/${p.clienteId}`} className="inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-full border border-gray-300 px-3 text-sm font-semibold text-gray-700 hover:bg-gray-50">
+          <Link href={`/clientes/${p.clienteId}`} aria-label="Ver contacto" title="Ver contacto" className="inline-flex min-h-9 min-w-9 shrink-0 items-center justify-center gap-1.5 rounded-full border border-gray-300 px-2 sm:px-3 text-sm font-semibold text-gray-700 hover:bg-gray-50">
             <Icono nombre="clientes" className="h-4 w-4" />
             <span className="hidden sm:inline">Ver contacto</span>
-            <span className="sm:hidden">Contacto</span>
           </Link>
         ) : p.nuevaOrden ? null : (
           <Link href={`/leads/nuevo?${p.nuevoLead}`} className="inline-flex min-h-9 shrink-0 items-center gap-1 rounded-full bg-acento px-3 text-sm font-bold text-white hover:bg-acento-oscuro">
