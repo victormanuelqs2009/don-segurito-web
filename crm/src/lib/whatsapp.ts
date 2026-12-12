@@ -32,19 +32,7 @@ export function firmaValida(cuerpo: string, firma: string | null): boolean {
   return timingSafeEqual(Buffer.from(firma.trim(), "hex"), esperado);
 }
 
-/** Las 24 horas que Meta deja responder libremente desde la API. */
-export const VENTANA_MS = 24 * 60 * 60 * 1000;
-
-export function ventanaAbierta(ultimoEntranteAt: string | null, ahora = Date.now()): boolean {
-  if (!ultimoEntranteAt) return false;
-  return ahora - new Date(ultimoEntranteAt).getTime() < VENTANA_MS;
-}
-
-/** Horas completas que le quedan a la ventana de 24 h (0 si ya cerró). */
-export function horasRestantes(ultimoEntranteAt: string | null, ahora = Date.now()): number {
-  if (!ultimoEntranteAt) return 0;
-  return Math.max(0, Math.floor((new Date(ultimoEntranteAt).getTime() + VENTANA_MS - ahora) / 3600000));
-}
+export { VENTANA_MS, ventanaAbierta, horasRestantes } from "./whatsapp-formato";
 
 // ---------------------------------------------------------------------
 // Enviar
@@ -126,6 +114,7 @@ export interface MensajeWebhook {
   nombre: string | null;
   anuncioId: string | null;
   anuncioTitulo: string | null;
+  kapsoConversacionId: string | null;
 }
 
 type Obj = Record<string, unknown>;
@@ -185,7 +174,10 @@ function unMensaje(item: Obj, evento: string | null): MensajeWebhook | null {
 
   const dirKapso = str(k.direction);
   const direccion: "entrante" | "saliente" =
-    dirKapso === "inbound" || (!dirKapso && evento === "whatsapp.message.received") ? "entrante" : "saliente";
+    dirKapso === "inbound" ||
+    (!dirKapso && (evento === "whatsapp.message.received" || (evento === null && Boolean(str(m.from)) && !str(m.to))))
+      ? "entrante"
+      : "saliente";
   const telefono = str(conv.phone_number) ?? (direccion === "entrante" ? str(m.from) : str(m.to));
   const usuarioId =
     str(conv.business_scoped_user_id) ?? (direccion === "entrante" ? str(m.from_user_id) : str(m.to_user_id));
@@ -219,9 +211,10 @@ function unMensaje(item: Obj, evento: string | null): MensajeWebhook | null {
     estado: direccion === "entrante" ? "recibido" : estado,
     error,
     origen: str(k.origin),
-    nombre: str(conv.contact_name),
+    nombre: str(conv.contact_name) ?? str(obj(conv.kapso).contact_name),
     anuncioId: esAnuncio ? str(ref.source_id) : null,
     anuncioTitulo: esAnuncio ? (str(ref.headline) ?? str(ref.body)) : null,
+    kapsoConversacionId: str(conv.id),
   };
 }
 
@@ -231,4 +224,52 @@ export function leerWebhook(cuerpo: unknown, evento: string | null): MensajeWebh
   const ev = evento ?? str(c.type) ?? str(c.event);
   const items = c.batch === true && Array.isArray(c.data) ? (c.data as unknown[]) : [c.data && !c.message ? c.data : c];
   return items.map((i) => unMensaje(obj(i), ev)).filter((m): m is MensajeWebhook => m !== null);
+}
+
+// ---------------------------------------------------------------------
+// Historial guardado en Kapso (mensajes de antes de conectar el CRM)
+// ---------------------------------------------------------------------
+type Pagina = { data: Obj[]; despues: string | null };
+
+async function pagina(ruta: string, query: Record<string, string | undefined>): Promise<Pagina> {
+  const qs = new URLSearchParams(Object.entries(query).filter((e): e is [string, string] => Boolean(e[1])));
+  const { status, cuerpo } = await llamar(`${ruta}?${qs}`, { method: "GET" });
+  if (status >= 300) throw new Error(mensajeDeError(status, cuerpo));
+  const c = obj(cuerpo);
+  const data = Array.isArray(c.data) ? (c.data as Obj[]) : [];
+  const despues = str(obj(obj(c.paging).cursors).after);
+  return { data, despues: data.length ? despues : null };
+}
+
+export function conversacionesKapso(despues?: string, telefono?: string): Promise<Pagina> {
+  return pagina("conversations", { limit: "100", after: despues, phone_number: telefono, fields: "kapso(default)" });
+}
+
+export function mensajesKapso(conversacionId: string, despues?: string): Promise<Pagina> {
+  return pagina("messages", { conversation_id: conversacionId, limit: "100", after: despues, fields: "kapso(default)" });
+}
+
+/** Un mensaje del historial de Kapso, con el mismo formato que el webhook. */
+export function mensajeDeHistorial(mensaje: Obj, conversacion: Obj): MensajeWebhook | null {
+  return unMensaje({ message: mensaje, conversation: conversacion }, null);
+}
+
+/** Lo que espera wa_importar_historial() en la base de datos. */
+export function paraImportar(m: MensajeWebhook) {
+  return {
+    telefono: m.telefono,
+    wamid: m.wamid,
+    direccion: m.direccion,
+    enviado_at: m.enviadoAt,
+    tipo: m.tipo,
+    texto: m.texto,
+    media_url: m.mediaUrl,
+    estado: m.estado,
+    error: m.error,
+    origen: m.origen,
+    nombre: m.nombre,
+    usuario_id: m.usuarioId,
+    usuario: m.usuario,
+    kapso_conversacion_id: m.kapsoConversacionId,
+  };
 }

@@ -191,3 +191,19 @@ select {
 .grid > * {
   min-width: 0;
 }
+
+/* Chat de WhatsApp: en el celular ocupa todo el espacio entre el encabezado y
+   la barra de abajo; en computador, el alto de su panel. */
+.chat-alto {
+  position: fixed;
+  inset-inline: 0;
+  top: calc(3.5rem + env(safe-area-inset-top));
+  bottom: calc(4rem + env(safe-area-inset-bottom));
+  z-index: 10;
+}
+@media (min-width: 48rem) {
+  .chat-alto {
+    position: static;
+    height: 100%;
+  }
+}

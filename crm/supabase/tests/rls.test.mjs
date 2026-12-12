@@ -910,3 +910,39 @@ describe("WhatsApp: clientes con nombre de usuario", () => {
     }
   });
 });
+
+describe("WhatsApp: historial", () => {
+  test("importar mensajes viejos no suma no leídos y marca el historial", async () => {
+    await as(ids.admin, async (c) => {
+      const msgs = [
+        { telefono: "3170000000", wamid: "h1", direccion: "entrante", enviado_at: "2026-12-01T10:00:00Z", texto: "Hola", nombre: ".." , kapso_conversacion_id: "k1" },
+        { telefono: "3170000000", wamid: "h2", direccion: "saliente", enviado_at: "2026-12-01T10:05:00Z", texto: "Buenas", estado: "leido", kapso_conversacion_id: "k1" },
+      ];
+      const n = (await c.query("select public.wa_importar_historial($1::jsonb) n", [JSON.stringify(msgs)])).rows[0].n;
+      assert.equal(n, 2);
+      const conv = (await c.query("select * from wa_conversaciones where telefono = '573170000000'")).rows[0];
+      assert.equal(conv.no_leidos, 0);
+      assert.equal(conv.nombre, null, "un nombre sin letras no se guarda");
+      assert.equal(conv.kapso_conversacion_id, "k1");
+      assert.ok(conv.historial_at);
+      assert.equal(conv.ultimo_texto, "Buenas");
+    });
+  });
+
+  test("el técnico no puede importar", async () => {
+    await as(ids.tec1, async (c) => {
+      await assert.rejects(c.query("select public.wa_importar_historial('[]'::jsonb)"), /No autorizado/);
+    });
+  });
+});
+
+test("WhatsApp: un mensaje inválido en el historial no frena a los demás", async () => {
+  await as(ids.admin, async (c) => {
+    const msgs = [
+      { telefono: null, wamid: "x1", direccion: "entrante", enviado_at: "2026-12-01T10:00:00Z", texto: "sin dueño" },
+      { telefono: "3180000000", wamid: "x2", direccion: "entrante", enviado_at: "2026-12-01T10:00:00Z", texto: "ok" },
+    ];
+    const n = (await c.query("select public.wa_importar_historial($1::jsonb) n", [JSON.stringify(msgs)])).rows[0].n;
+    assert.equal(n, 1);
+  });
+});
