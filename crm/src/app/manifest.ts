@@ -4,7 +4,7 @@ export default function manifest(): MetadataRoute.Manifest {
   return {
     name: "Don Segurito · Servicio Técnico",
     short_name: "Don Segurito",
-    description: "CRM interno: clientes, órdenes, agenda y finanzas",
+    description: "CRM interno: contactos, órdenes, agenda y finanzas",
     lang: "es-CO",
     id: "/",
     start_url: "/",

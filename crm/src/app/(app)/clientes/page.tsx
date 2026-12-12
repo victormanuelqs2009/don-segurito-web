@@ -6,7 +6,7 @@ import { formatoTelefono } from "@/lib/formato";
 import { Icono } from "@/components/icono";
 import { Avatar, BotonNuevoLead, CampoBuscar, EncabezadoPagina, Vacio, claseBoton } from "@/components/ui";
 
-export const metadata: Metadata = { title: "Clientes" };
+export const metadata: Metadata = { title: "Contactos" };
 
 type FilaCliente = {
   id: string;
@@ -43,7 +43,7 @@ export default async function ClientesPage({ searchParams }: PageProps<"/cliente
   return (
     <div className="mx-auto max-w-2xl">
       <EncabezadoPagina
-        titulo="Clientes"
+        titulo="Contactos"
         subtitulo={q ? `${lista.length} resultado${lista.length === 1 ? "" : "s"} para “${q}”` : `${lista.length} más recientes`}
         accion={esAdmin ? <BotonNuevoLead compacto /> : undefined}
       />

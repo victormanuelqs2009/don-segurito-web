@@ -4,7 +4,7 @@ export const MENU_PRINCIPAL: ItemMenu[] = [
   { href: "/", nombre: "Inicio", icono: "inicio" },
   { href: "/ordenes", nombre: "Órdenes", icono: "ordenes" },
   { href: "/agenda", nombre: "Agenda", icono: "agenda" },
-  { href: "/clientes", nombre: "Clientes", icono: "clientes" },
+  { href: "/clientes", nombre: "Contactos", icono: "clientes" },
 ];
 
 export const MENU_ADMIN: ItemMenu[] = [

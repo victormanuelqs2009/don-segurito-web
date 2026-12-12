@@ -7,7 +7,7 @@ const jakarta = Plus_Jakarta_Sans({ variable: "--font-jakarta", subsets: ["latin
 
 export const metadata: Metadata = {
   title: { default: "Don Segurito CRM", template: "%s · Don Segurito" },
-  description: "Gestión de clientes, órdenes y agenda de Don Segurito Servicio Técnico",
+  description: "Gestión de contactos, órdenes y agenda de Don Segurito Servicio Técnico",
   applicationName: "Don Segurito",
   appleWebApp: { capable: true, title: "Don Segurito", statusBarStyle: "black-translucent" },
   formatDetection: { telephone: false },

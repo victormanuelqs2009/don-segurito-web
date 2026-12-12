@@ -20,5 +20,5 @@ export function nombreChat(c: { clienteNombre?: string | null; nombre: string | 
   if (c.clienteNombre) return c.clienteNombre;
   if (c.nombre && /\p{L}/u.test(c.nombre)) return c.nombre;
   if (c.telefono) return formatoTelefono(c.telefono);
-  return c.usuario ? `@${c.usuario}` : "Cliente";
+  return c.usuario ? `@${c.usuario}` : "Contacto";
 }

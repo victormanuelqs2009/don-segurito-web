@@ -28,7 +28,7 @@ export default async function InicioPage() {
   if (!esAdmin && !usuario.tecnicoId) {
     return (
       <div className="mx-auto max-w-md">
-        <Vacio texto="Pide a un administrador que te enlace como técnico. Mientras tanto no verás órdenes ni clientes." icono="usuario">
+        <Vacio texto="Pide a un administrador que te enlace como técnico. Mientras tanto no verás órdenes ni contactos." icono="usuario">
           <h1 className="order-first mb-2 text-lg font-bold text-gray-900">Tu usuario aún no está activo</h1>
         </Vacio>
       </div>
