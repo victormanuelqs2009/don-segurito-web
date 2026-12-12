@@ -15,6 +15,8 @@ const ICONOS: Record<string, string> = {
   derecha: "m9 6 6 6-6 6",
   izquierda: "m15 6-6 6 6 6",
   salir: "M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 16l-4-4 4-4M6 12h10",
+  whatsapp: "M4 20l1.3-3.9A8 8 0 1 1 8.2 19L4 20Zm5-10h6m-6 3.5h4",
+  enviar: "M5 12 3 4l18 8-18 8 2-8Zm0 0h7",
   telefono:
     "M5 4h3.5l1.5 4-2 1.5a11 11 0 0 0 6.5 6.5L16 14l4 1.5V19a1 1 0 0 1-1 1A16 16 0 0 1 4 5a1 1 0 0 1 1-1Z",
   calendario: "M5 5h14a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Zm-1 5h16M8 3v4m8-4v4m-8 7h2m4 0h2m-8 3h2",

@@ -74,3 +74,32 @@ export interface Cliente {
   campana_id: string | null;
   notas: string | null;
 }
+
+export interface WaConversacion {
+  id: string;
+  telefono: string;
+  nombre: string | null;
+  cliente_id: string | null;
+  campana_id: string | null;
+  anuncio_id: string | null;
+  anuncio_titulo: string | null;
+  ultimo_texto: string | null;
+  ultimo_at: string | null;
+  ultimo_entrante_at: string | null;
+  no_leidos: number;
+}
+
+export type EstadoWa = "recibido" | "pendiente" | "enviado" | "entregado" | "leido" | "fallido";
+
+export interface WaMensaje {
+  id: string;
+  wamid: string;
+  direccion: "entrante" | "saliente";
+  tipo: string;
+  texto: string | null;
+  media_url: string | null;
+  estado: EstadoWa;
+  error: string | null;
+  origen: string | null;
+  enviado_at: string;
+}

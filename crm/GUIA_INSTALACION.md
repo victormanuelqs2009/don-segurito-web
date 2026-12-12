@@ -203,3 +203,87 @@ Luego **Deployments → ⋯ en el último → Redeploy**.
 
 Si sale "El token de Meta venció o no es válido", repite F2 y cambia
 `META_ACCESS_TOKEN` en Vercel (y Redeploy).
+
+## G. WhatsApp en el CRM (con Kapso)
+
+Con esto los chats de tu WhatsApp Business aparecen en el menú **WhatsApp**
+del CRM, y puedes responder desde ahí (texto y fotos). **Tu número sigue
+funcionando igual en la app WhatsApp Business del celular**: lo que respondas
+en un lado se ve en el otro. Kapso es socio oficial de Meta, así que no hay
+riesgo de bloqueo.
+
+> Nunca pegues llaves ni secretos en un chat ni en un archivo del repo.
+> Solo van en Vercel.
+
+### G1. Preparar el celular
+
+1. Actualiza **WhatsApp Business** desde la Play Store / App Store.
+2. Si respondes chats desde la bandeja de **Meta Business Suite**, desconecta
+   ahí WhatsApp antes de seguir (Kapso no deja conectar un número que esté en
+   esa bandeja).
+
+### G2. Conectar el número en Kapso
+
+1. Entra a <https://kapso.ai> y crea una cuenta (plan gratis).
+2. Busca **Conectar WhatsApp** y elige **WhatsApp Business App**
+   (coexistencia). No elijas "número nuevo".
+3. Entra con tu Facebook, elige el portafolio comercial de Don Segurito y llena
+   los datos del negocio (nombre, dirección, teléfono y la página web).
+4. Cuando salga un **código QR**, escanéalo desde WhatsApp Business en el
+   celular. Si en vez del QR te pide un código por SMS o llamada, **para** y
+   mándame captura: eso movería el número y sacaría la app del celular.
+5. Acepta **sincronizar el historial** y deja la app abierta unos minutos.
+6. Si Kapso te pide pasar a un plan pago para usar esta opción, para y
+   avísame antes de pagar.
+
+### G3. Las llaves
+
+1. En Kapso abre el número conectado y copia su **Phone number ID** (un número
+   largo).
+2. En Kapso → **API keys** → crea una llave nueva y cópiala.
+
+### G4. La tabla de WhatsApp en Supabase
+
+En Supabase → **SQL Editor** → **New query** → pega el archivo
+`crm/supabase/migrations/20261222000100_whatsapp.sql` → **Run**. Debe decir
+*Success*. (Si prefieres, dime y lo aplico yo.)
+
+### G5. Ponerlo en Vercel
+
+En Vercel → proyecto → **Settings → Environment Variables** agrega (Production
+y Preview):
+
+| Nombre | Valor |
+| ------ | ----- |
+| `KAPSO_API_KEY` | la llave de G3 |
+| `KAPSO_PHONE_NUMBER_ID` | el Phone number ID de G3 |
+| `KAPSO_WEBHOOK_SECRET` | inventa una clave larga (30+ letras y números al azar), o la que te dé Kapso en G6 |
+| `SUPABASE_SECRET_KEY` | ya la tienes de la sección F4 (si no, créala igual) |
+
+Luego **Deployments → ⋯ en el último → Redeploy**.
+
+### G6. El webhook (para que los mensajes lleguen solos)
+
+1. En Kapso → **Webhooks** del número → **Agregar webhook**.
+2. URL: `https://app.donsegurito.com/api/whatsapp/webhook`
+3. Secreto: si Kapso te deja escribirlo, pon **la misma clave** de
+   `KAPSO_WEBHOOK_SECRET`. Si Kapso te genera uno, cópialo, ponlo en Vercel
+   como `KAPSO_WEBHOOK_SECRET` y vuelve a hacer **Redeploy**.
+4. Eventos: marca **message received**, **message sent**, **message delivered**,
+   **message read** y **message failed**.
+5. Guarda.
+
+### G7. Probar
+
+1. Desde otro celular escribe al WhatsApp de Don Segurito. En segundos debe
+   aparecer en **WhatsApp** del CRM con el punto verde de "sin leer".
+2. Ábrelo y responde desde el CRM. La respuesta llega al cliente y también se
+   ve en la app del celular.
+3. Responde algo desde el celular: debe aparecer en el CRM con un 📱.
+4. Si el chat es de alguien nuevo, toca **Crear lead**: el formulario sale
+   prellenado con el nombre, el teléfono, el primer mensaje y la campaña.
+
+**Ojo con las 24 horas:** desde el CRM solo puedes responder dentro de las 24
+horas siguientes al último mensaje del cliente (regla de Meta). Pasado ese
+tiempo, escríbele desde WhatsApp Business en el celular, que sigue siendo
+gratis. Recuerda abrir la app del celular al menos una vez cada 13 días.

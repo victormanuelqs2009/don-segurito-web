@@ -6,6 +6,8 @@ const nextConfig: NextConfig = {
     // Guarda en el celular por 30 s las páginas ya visitadas: volver a un menú
     // es instantáneo. Al guardar algo (server actions) se refresca solo.
     staleTimes: { dynamic: 30, static: 180 },
+    // Fotos que se envían por WhatsApp desde el chat (ya van comprimidas).
+    serverActions: { bodySizeLimit: "4mb" },
   },
   turbopack: {
     rules: {

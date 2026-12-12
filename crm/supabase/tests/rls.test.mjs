@@ -805,3 +805,81 @@ describe("reglas de negocio", () => {
     );
   });
 });
+
+describe("WhatsApp", () => {
+  /** Igual que as(), pero como el webhook (llave secreta de Supabase). */
+  async function comoServidor(fn) {
+    const client = await db.connect();
+    try {
+      await client.query("begin");
+      await client.query("set local role service_role");
+      await client.query("select set_config('request.jwt.claims', $1, true)", [JSON.stringify({ role: "service_role" })]);
+      return await fn(client);
+    } finally {
+      await client.query("rollback");
+      client.release();
+    }
+  }
+  const registrar = (c, p) =>
+    c.query(
+      `select public.wa_registrar_mensaje(p_telefono => $1, p_wamid => $2, p_direccion => $3, p_enviado_at => $4,
+         p_texto => $5, p_estado => $6, p_nombre => $7, p_anuncio_id => $8) as id`,
+      [p.tel, p.wamid, p.dir ?? "entrante", p.at ?? new Date().toISOString(), p.texto ?? null, p.estado ?? null, p.nombre ?? null, p.anuncio ?? null],
+    );
+
+  test("el webhook guarda el chat, lo une con el cliente y cuenta no leídos", async () => {
+    await comoServidor(async (c) => {
+      const { rows } = await registrar(c, { tel: "+57 300 000 0005", wamid: "wamid.1", texto: "Hola", nombre: "Paola" });
+      await registrar(c, { tel: "3000000005", wamid: "wamid.2", texto: "¿Me ayudan?" });
+      await registrar(c, { tel: "3000000005", wamid: "wamid.2", texto: "¿Me ayudan?" }); // repetido
+      const conv = (await c.query("select * from wa_conversaciones where id = $1", [rows[0].id])).rows[0];
+      assert.equal(conv.telefono, "573000000005");
+      assert.equal(conv.no_leidos, 2);
+      assert.equal(conv.ultimo_texto, "¿Me ayudan?");
+      assert.ok(conv.cliente_id, "debe quedar unido al cliente con ese teléfono");
+      assert.equal(await count(c, "select count(*) n from wa_mensajes where conversacion_id = $1", [rows[0].id]), 2);
+      // Responder pone los no leídos en cero.
+      await registrar(c, { tel: "3000000005", wamid: "wamid.3", dir: "saliente", texto: "Claro" });
+      assert.equal((await c.query("select no_leidos from wa_conversaciones where id = $1", [rows[0].id])).rows[0].no_leidos, 0);
+    });
+  });
+
+  test("el estado de un mensaje enviado no retrocede", async () => {
+    await comoServidor(async (c) => {
+      await registrar(c, { tel: "3000000099", wamid: "wamid.s", dir: "saliente", estado: "enviado", texto: "Hola" });
+      await registrar(c, { tel: "3000000099", wamid: "wamid.s", dir: "saliente", estado: "leido" });
+      await registrar(c, { tel: "3000000099", wamid: "wamid.s", dir: "saliente", estado: "entregado" });
+      const m = (await c.query("select estado, texto from wa_mensajes where wamid = 'wamid.s'")).rows[0];
+      assert.equal(m.estado, "leido");
+      assert.equal(m.texto, "Hola");
+    });
+  });
+
+  test("un chat nuevo de un cliente nuevo se une cuando se crea el cliente", async () => {
+    await comoServidor(async (c) => {
+      await registrar(c, { tel: "3110000000", wamid: "wamid.n", texto: "Mi nevera no enfría" });
+      await c.query("insert into clientes (nombre, telefono_whatsapp) values ('Nuevo', '311 000 0000')");
+      const conv = (await c.query("select cliente_id from wa_conversaciones where telefono = '573110000000'")).rows[0];
+      assert.ok(conv.cliente_id);
+    });
+  });
+
+  test("el técnico no ve los chats ni puede registrar mensajes", async () => {
+    await comoServidor((c) => registrar(c, { tel: "3000000077", wamid: "wamid.t", texto: "x" }));
+    await as(ids.tec1, async (c) => {
+      assert.equal(await count(c, "select count(*) n from wa_conversaciones"), 0);
+      assert.equal(await count(c, "select count(*) n from wa_mensajes"), 0);
+      await assert.rejects(registrar(c, { tel: "3000000077", wamid: "wamid.t2", texto: "x" }), /No autorizado/);
+    });
+    await assert.rejects(as(null, (c) => c.query("select * from wa_mensajes")), /permission denied/);
+  });
+
+  test("el admin ve los chats y puede enviar", async () => {
+    await as(ids.admin, async (c) => {
+      const { rows } = await registrar(c, { tel: "3000000066", wamid: "wamid.a", dir: "saliente", texto: "Hola desde el CRM" });
+      assert.equal(await count(c, "select count(*) n from wa_conversaciones where id = $1", [rows[0].id]), 1);
+      await c.query("update wa_conversaciones set no_leidos = 0 where id = $1", [rows[0].id]);
+      await assert.rejects(c.query("update wa_conversaciones set telefono = '1234567' where id = $1", [rows[0].id]), /permission denied/);
+    });
+  });
+});

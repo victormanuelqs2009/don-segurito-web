@@ -66,7 +66,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         </main>
       </div>
 
-      <BarraInferior />
+      <BarraInferior rol={usuario.rol} />
     </div>
   );
 }

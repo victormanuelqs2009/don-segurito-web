@@ -37,9 +37,9 @@ function detectarCampana(texto: string, campanas: Campana[]): Campana | null {
   return mejor;
 }
 
-export function FormularioLead({ campanas }: { campanas: Campana[] }) {
+export function FormularioLead({ campanas, inicial }: { campanas: Campana[]; inicial?: Record<string, string> }) {
   const [estado, accion, enviando] = useActionState<EstadoLead, FormData>(crearLead, {});
-  const v = estado.valores ?? {};
+  const v = estado.valores ?? inicial ?? {};
   const [campana, setCampana] = useState(v.campana_id ?? "");
   const [equipo, setEquipo] = useState<TipoEquipo>((v.tipo_equipo as TipoEquipo) || "lavadora");
   const [detectada, setDetectada] = useState<string | null>(null);
