@@ -855,12 +855,46 @@ describe("WhatsApp", () => {
     });
   });
 
-  test("un chat nuevo de un cliente nuevo se une cuando se crea el cliente", async () => {
+  test("un chat de un número nuevo crea el contacto y un lead (una sola vez)", async () => {
     await comoServidor(async (c) => {
       await registrar(c, { tel: "3110000000", wamid: "wamid.n", texto: "Mi nevera no enfría" });
-      await c.query("insert into clientes (nombre, telefono_whatsapp) values ('Nuevo', '311 000 0000')");
+      await registrar(c, { tel: "3110000000", wamid: "wamid.n2", texto: "¿Me ayudan?" });
       const conv = (await c.query("select cliente_id from wa_conversaciones where telefono = '573110000000'")).rows[0];
+      assert.ok(conv.cliente_id, "se creó el contacto");
+      const ordenes = (await c.query("select etapa, tipo_equipo, equipo_o_problema from ordenes where cliente_id = $1", [conv.cliente_id])).rows;
+      assert.equal(ordenes.length, 1, "un solo lead aunque escriba dos veces");
+      assert.equal(ordenes[0].etapa, "lead_nuevo");
+      assert.equal(ordenes[0].tipo_equipo, "nevera");
+      assert.equal(ordenes[0].equipo_o_problema, "Mi nevera no enfría");
+    });
+  });
+
+  test("traer el historial crea el contacto y un lead con el primer mensaje", async () => {
+    await comoServidor(async (c) => {
+      const msgs = [
+        { telefono: "3110000009", wamid: "hh2", direccion: "entrante", enviado_at: "2026-12-02T10:00:00Z", texto: "¿Sigue en pie?" },
+        { telefono: "3110000009", wamid: "hh1", direccion: "entrante", enviado_at: "2026-12-01T10:00:00Z", texto: "Mi lavadora no centrifuga" },
+      ];
+      await c.query("select public.wa_importar_historial($1::jsonb)", [JSON.stringify(msgs)]);
+      const conv = (await c.query("select cliente_id from wa_conversaciones where telefono = '573110000009'")).rows[0];
       assert.ok(conv.cliente_id);
+      const o = (await c.query("select etapa, tipo_equipo, equipo_o_problema, created_at from ordenes where cliente_id = $1", [conv.cliente_id])).rows;
+      assert.equal(o.length, 1);
+      assert.equal(o[0].tipo_equipo, "lavadora");
+      assert.equal(o[0].equipo_o_problema, "Mi lavadora no centrifuga");
+      assert.equal(new Date(o[0].created_at).toISOString(), "2026-12-01T10:00:00.000Z");
+    });
+  });
+
+  test("un cliente con una orden abierta no genera otro lead", async () => {
+    await comoServidor(async (c) => {
+      const cl = (await c.query("insert into clientes (nombre, telefono_whatsapp) values ('Con orden', '3110000001') returning id")).rows[0].id;
+      await c.query("insert into ordenes (cliente_id, equipo_o_problema, etapa) values ($1, 'Lavadora', 'revisado')", [cl]);
+      await registrar(c, { tel: "3110000001", wamid: "wamid.o", texto: "¿A qué hora vienen?" });
+      const n = (await c.query("select count(*)::int n from ordenes where cliente_id = $1", [cl])).rows[0].n;
+      assert.equal(n, 1);
+      const conv = (await c.query("select cliente_id from wa_conversaciones where telefono = '573110000001'")).rows[0];
+      assert.equal(conv.cliente_id, cl);
     });
   });
 
@@ -972,5 +1006,16 @@ describe("WhatsApp: citas, asignación y etiquetas", () => {
       const r = await c.query("update wa_conversaciones set etiquetas = '{x}' returning id");
       assert.equal(r.rowCount, 0, "el técnico no ve ni cambia chats");
     });
+  });
+});
+
+test("WhatsApp: un chat viejo con el mensaje de una campaña queda con esa campaña", async () => {
+  await as(ids.admin, async (c) => {
+    const camp = (await c.query("insert into campanas (nombre, mensaje_whatsapp) values ('Neveras dic', 'Hola, quiero información sobre reparación de neveras') returning id")).rows[0].id;
+    const msgs = [{ telefono: "3110000077", wamid: "hc1", direccion: "entrante", enviado_at: "2026-12-01T10:00:00Z", texto: "hola quiero informacion sobre reparacion de NEVERAS!!" }];
+    await c.query("select public.wa_importar_historial($1::jsonb)", [JSON.stringify(msgs)]);
+    const r = (await c.query("select w.campana_id, o.campana_id oc from wa_conversaciones w join ordenes o on o.cliente_id = w.cliente_id where w.telefono = '573110000077'")).rows[0];
+    assert.equal(r.campana_id, camp);
+    assert.equal(r.oc, camp);
   });
 });

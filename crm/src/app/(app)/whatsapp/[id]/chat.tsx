@@ -373,8 +373,8 @@ export function Chat(p: Props) {
         {p.clienteId ? (
           <Link href={`/clientes/${p.clienteId}`} className="inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-full border border-gray-300 px-3 text-sm font-semibold text-gray-700 hover:bg-gray-50">
             <Icono nombre="clientes" className="h-4 w-4" />
-            <span className="hidden sm:inline">Ver cliente</span>
-            <span className="sm:hidden">Cliente</span>
+            <span className="hidden sm:inline">Ver contacto</span>
+            <span className="sm:hidden">Contacto</span>
           </Link>
         ) : (
           <Link href={`/leads/nuevo?${p.nuevoLead}`} className="inline-flex min-h-9 shrink-0 items-center gap-1 rounded-full bg-acento px-3 text-sm font-bold text-white hover:bg-acento-oscuro">

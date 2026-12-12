@@ -51,7 +51,7 @@ export function FormCliente({ cliente, campanas }: { cliente: Cliente; campanas:
       <MensajeError error={estado.error} />
       <MensajeOk texto={estado.ok} />
       <button disabled={enviando} className={`${claseBoton} w-full`}>
-        {enviando ? "Guardando…" : "Guardar cliente"}
+        {enviando ? "Guardando…" : "Guardar contacto"}
       </button>
     </form>
   );

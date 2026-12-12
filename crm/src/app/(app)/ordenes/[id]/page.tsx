@@ -25,7 +25,7 @@ type OrdenDetalle = Orden & {
 
 const AVISOS: Record<string, string> = {
   "lead-creado": "Lead guardado. Ahora asígnale técnico y fecha para agendar la revisión.",
-  "lead-cliente-existente": "Ese teléfono ya era cliente: se le creó una orden nueva con sus datos.",
+  "lead-cliente-existente": "Ese teléfono ya estaba en Contactos: se le creó una orden nueva con sus datos.",
 };
 
 export default async function OrdenPage({ params, searchParams }: PageProps<"/ordenes/[id]">) {

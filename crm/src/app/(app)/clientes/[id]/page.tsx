@@ -8,7 +8,7 @@ import type { Campana, Cliente, Etapa, TipoEquipo } from "@/lib/tipos";
 import { BotonWhatsApp, InsigniaEtapa, Tarjeta, Volver, Avatar } from "@/components/ui";
 import { FormCliente, FormNuevaOrden } from "./formularios";
 
-export const metadata: Metadata = { title: "Cliente" };
+export const metadata: Metadata = { title: "Contacto" };
 
 type OrdenHistorial = {
   id: string;
@@ -50,7 +50,7 @@ export default async function ClientePage({ params }: PageProps<"/clientes/[id]"
 
   return (
     <div className="mx-auto max-w-2xl space-y-4">
-      <Volver href="/clientes" texto="Clientes" />
+      <Volver href="/clientes" texto="Contactos" />
       <div className="flex items-start gap-4">
         <Avatar nombre={cliente.nombre} className="h-14 w-14 text-lg" />
         <div className="min-w-0">
@@ -109,7 +109,7 @@ export default async function ClientePage({ params }: PageProps<"/clientes/[id]"
 
       {esAdmin && (
         <>
-          <Tarjeta titulo="Nueva orden para este cliente">
+          <Tarjeta titulo="Nueva orden para este contacto">
             <FormNuevaOrden clienteId={cliente.id} campanaId={cliente.campana_id} campanas={(campanas ?? []).filter((c) => c.activa)} />
           </Tarjeta>
           <details className="tarjeta p-4">

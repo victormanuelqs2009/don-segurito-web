@@ -33,7 +33,7 @@ export async function guardarCliente(id: string, _prev: EstadoCliente, formData:
     .eq("id", id);
   if (error) return { error: mensajeDeErrorDb(error) };
   revalidatePath(`/clientes/${id}`);
-  return { ok: "Cliente guardado." };
+  return { ok: "Contacto guardado." };
 }
 
 /** Nueva orden para un cliente existente (usa crear_lead con su teléfono). */
@@ -43,7 +43,7 @@ export async function nuevaOrdenCliente(id: string, _prev: EstadoCliente, formDa
   if (!problema) return { error: "Describe el equipo o problema." };
   const supabase = await createClient();
   const { data: c } = await supabase.from("clientes").select("nombre, telefono_whatsapp, campana_id").eq("id", id).single();
-  if (!c) return { error: "Cliente no encontrado." };
+  if (!c) return { error: "Contacto no encontrado." };
   const { data, error } = await supabase
     .rpc("crear_lead", {
       p_nombre: c.nombre,
