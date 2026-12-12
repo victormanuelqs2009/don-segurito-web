@@ -5,6 +5,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { comprimirImagen } from "@/lib/imagen";
+import { empezarGrabacion, MAX_SEGUNDOS, type Grabacion } from "@/lib/grabadora";
 import { diaBogota, enlaceWhatsApp, formatoHora, formatoTelefono, hoyBogota, nombreDia } from "@/lib/formato";
 import { horasRestantes, ventanaAbierta } from "@/lib/whatsapp-formato";
 import type { EstadoWa, WaMensaje } from "@/lib/tipos";
@@ -30,37 +31,66 @@ type Props = {
 };
 
 /** Mensaje que se acaba de mandar y todavía no confirma la base de datos. */
-type Pendiente = WaMensaje & { local: true; foto?: string };
+type Pendiente = WaMensaje & { local: true; foto?: string; audio?: string };
 
 const ICONO_ESTADO: Partial<Record<EstadoWa, string>> = { pendiente: "🕓", enviado: "✓", entregado: "✓✓", leido: "✓✓", fallido: "!" };
 
-function Burbuja({ m, foto }: { m: WaMensaje; foto?: string }) {
+const TIPOS_FOTO = new Set(["image", "sticker"]);
+const TIPOS_AUDIO = new Set(["audio", "voice"]);
+const TIPOS_ARCHIVO = new Set(["video", "document"]);
+
+function Burbuja({ m, foto, audio }: { m: WaMensaje; foto?: string; audio?: string }) {
+  const [sinArchivo, setSinArchivo] = useState(false);
   const sale = m.direccion === "saliente";
-  const esFoto = m.tipo === "image" || m.tipo === "sticker";
-  const src = foto ?? (esFoto ? m.media_url : null);
-  const texto = src ? (m.texto ?? "").replace(/^📷 Foto( · )?/, "") : m.texto;
-  const archivo = !esFoto && m.media_url;
+  const local = "local" in m;
+  // Los archivos pasan por el CRM (/api/whatsapp/media), que los pide a Kapso.
+  const ruta = local ? null : `/api/whatsapp/media/${m.id}`;
+  const srcFoto = foto ?? (TIPOS_FOTO.has(m.tipo) && !sinArchivo ? ruta : null);
+  const srcAudio = audio ?? (TIPOS_AUDIO.has(m.tipo) && !sinArchivo ? ruta : null);
+  const archivo = TIPOS_ARCHIVO.has(m.tipo) && ruta;
+  const texto = srcFoto
+    ? (m.texto ?? "").replace(/^📷 Foto( · )?/, "")
+    : srcAudio
+      ? (m.texto ?? "").replace(/^🎤 Audio( · )?/, "")
+      : m.texto;
   const delCelular = sale && m.origen && /business|smb|echo|^app$/i.test(m.origen);
   return (
     <div className={`flex ${sale ? "justify-end" : "justify-start"}`}>
       <div
         className={`relative max-w-[82%] rounded-lg px-2.5 pt-1.5 pb-1 text-[15px] leading-snug text-gray-900 shadow-[0_1px_0.5px_rgb(11_20_26/0.13)] sm:max-w-[65%] ${
           sale ? "rounded-tr-none bg-[#d9fdd3]" : "rounded-tl-none bg-white"
-        } ${m.estado === "fallido" ? "ring-1 ring-rose-300" : ""}`}
+        } ${m.estado === "fallido" ? "ring-1 ring-rose-300" : ""} ${srcAudio ? "min-w-[260px]" : ""}`}
       >
-        {src && (
-          <a href={src} target="_blank" rel="noopener noreferrer" className="-mx-1 mb-1 block overflow-hidden rounded-md">
+        {srcFoto && (
+          <a href={srcFoto} target="_blank" rel="noopener noreferrer" className="-mx-1 mb-1 block overflow-hidden rounded-md">
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={src} alt="Foto del chat" loading="lazy" className="max-h-80 w-full object-cover" />
+            <img
+              src={srcFoto}
+              alt="Foto del chat"
+              loading="lazy"
+              onError={() => setSinArchivo(true)}
+              className={`max-h-80 w-full object-cover ${m.tipo === "sticker" ? "max-w-40 bg-transparent" : ""}`}
+            />
           </a>
         )}
+        {srcAudio && (
+          <audio
+            controls
+            preload="none"
+            src={srcAudio}
+            onError={() => setSinArchivo(true)}
+            className="mb-1 h-10 w-full min-w-0"
+            aria-label="Nota de voz"
+          />
+        )}
         {archivo ? (
-          <a href={m.media_url!} target="_blank" rel="noopener noreferrer" className="font-semibold break-words text-marca underline">
+          <a href={archivo} target="_blank" rel="noopener noreferrer" className="font-semibold break-words text-marca underline">
             {m.texto || "Abrir archivo"}
           </a>
         ) : (
           texto && <span className="break-words whitespace-pre-wrap">{texto}</span>
         )}
+        {sinArchivo && <span className="block text-xs text-gray-500">(WhatsApp ya no tiene este archivo; míralo en el celular)</span>}
         {/* Hora y checks, al estilo WhatsApp (a la derecha, sin ocupar otra línea si cabe) */}
         <span className="float-right mt-1.5 ml-2 flex translate-y-0.5 items-center gap-1 text-[11px] leading-none text-gray-500">
           {delCelular && <span title="Respondido desde el celular">📱</span>}
@@ -91,15 +121,19 @@ export function Chat(p: Props) {
   const [error, setError] = useState<string | null>(null);
   const [trayendo, setTrayendo] = useState(p.traerHistorial);
   const [ahora, setAhora] = useState(() => Date.now());
+  const [hayTexto, setHayTexto] = useState(false);
+  const grabacion = useRef<Grabacion | null>(null);
+  const [grabando, setGrabando] = useState<number | null>(null); // segundos
+  const [preparando, setPreparando] = useState(false);
 
   // Lo del servidor + lo que llegó en vivo + lo que se está enviando, sin repetir.
   const mensajes = useMemo(() => {
-    const porWamid = new Map<string, WaMensaje & { foto?: string }>();
+    const porWamid = new Map<string, WaMensaje & { foto?: string; audio?: string }>();
     for (const m of p.mensajes) porWamid.set(m.wamid, m);
     for (const m of nuevos) porWamid.set(m.wamid, { ...porWamid.get(m.wamid), ...m });
     for (const m of pendientes) {
       const ya = porWamid.get(m.wamid);
-      porWamid.set(m.wamid, ya ? { ...ya, foto: m.foto } : m);
+      porWamid.set(m.wamid, ya ? { ...ya, foto: m.foto, audio: m.audio } : m);
     }
     return [...porWamid.values()].sort((a, b) => a.enviado_at.localeCompare(b.enviado_at));
   }, [p.mensajes, nuevos, pendientes]);
@@ -162,15 +196,15 @@ export function Chat(p: Props) {
   const quedan = horasRestantes(ultimoEntrante, ahora);
   const puedeEscribir = p.conectado && Boolean(p.telefono) && abierta;
 
-  async function enviar(e?: React.FormEvent) {
+  async function enviar(e?: React.FormEvent, nota?: File) {
     e?.preventDefault();
-    const cuerpo = texto.current?.value.trim() ?? "";
-    const archivo = fotoInput.current?.files?.[0];
-    if (!cuerpo && !archivo) return;
+    const cuerpo = nota ? "" : (texto.current?.value.trim() ?? "");
+    const archivo = nota ? undefined : fotoInput.current?.files?.[0];
+    if (!cuerpo && !archivo && !nota) return;
     setError(null);
 
     const tmp = `local-${Date.now()}`;
-    const vista = foto?.url;
+    const vista = nota ? undefined : foto?.url;
     setPendientes((prev) => [
       ...prev,
       {
@@ -178,26 +212,31 @@ export function Chat(p: Props) {
         id: tmp,
         wamid: tmp,
         direccion: "saliente",
-        tipo: archivo ? "image" : "text",
-        texto: archivo ? (cuerpo ? `📷 Foto · ${cuerpo}` : "📷 Foto") : cuerpo,
+        tipo: nota ? "audio" : archivo ? "image" : "text",
+        texto: nota ? "🎤 Audio" : archivo ? (cuerpo ? `📷 Foto · ${cuerpo}` : "📷 Foto") : cuerpo,
         media_url: null,
         estado: "pendiente",
         error: null,
         origen: "crm",
         enviado_at: new Date().toISOString(),
         foto: vista,
+        audio: nota ? URL.createObjectURL(nota) : undefined,
       },
     ]);
     // Se limpia al instante: escribir el siguiente no espera a WhatsApp.
-    if (texto.current) texto.current.value = "";
-    if (fotoInput.current) fotoInput.current.value = "";
-    setFoto(null);
+    if (!nota) {
+      if (texto.current) texto.current.value = "";
+      if (fotoInput.current) fotoInput.current.value = "";
+      setFoto(null);
+      setHayTexto(false);
+    }
     pegadoAbajo.current = true;
     texto.current?.focus();
 
     const datos = new FormData();
     datos.set("texto", cuerpo);
     if (archivo) datos.set("foto", await comprimirImagen(archivo));
+    if (nota) datos.set("audio", nota);
     const r = await enviarMensaje(p.id, datos);
     setPendientes((prev) =>
       prev.map((m) =>
@@ -206,6 +245,51 @@ export function Chat(p: Props) {
     );
     if (!r.ok) setError(r.error);
   }
+
+  async function grabar() {
+    setError(null);
+    try {
+      grabacion.current = await empezarGrabacion();
+      setGrabando(0);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "No se pudo grabar.");
+    }
+  }
+
+  function cancelarGrabacion() {
+    grabacion.current?.cancelar();
+    grabacion.current = null;
+    setGrabando(null);
+  }
+
+  async function enviarGrabacion() {
+    const g = grabacion.current;
+    if (!g) return;
+    grabacion.current = null;
+    setGrabando(null);
+    setPreparando(true);
+    try {
+      const nota = await g.terminar();
+      await enviar(undefined, nota);
+    } catch {
+      setError("No se pudo preparar la nota de voz. Intenta de nuevo.");
+    } finally {
+      setPreparando(false);
+    }
+  }
+
+  // Reloj de la grabación (y corte a los 5 minutos).
+  useEffect(() => {
+    if (grabando === null) return;
+    const t = setTimeout(() => {
+      if (grabando + 1 >= MAX_SEGUNDOS) void enviarGrabacion();
+      else setGrabando(grabando + 1);
+    }, 1000);
+    return () => clearTimeout(t);
+  });
+
+  // Si se sale del chat grabando, se suelta el micrófono.
+  useEffect(() => () => grabacion.current?.cancelar(), []);
 
   const hoy = hoyBogota();
   const subtitulo = [p.telefono ? formatoTelefono(p.telefono) : p.usuario ? `@${p.usuario}` : null, p.campana].filter(Boolean).join(" · ");
@@ -290,7 +374,7 @@ export function Chat(p: Props) {
                     </span>
                   </p>
                 )}
-                <Burbuja m={m} foto={(m as Pendiente).foto} />
+                <Burbuja m={m} foto={(m as Pendiente).foto} audio={(m as Pendiente).audio} />
               </li>
             );
           })}
@@ -336,41 +420,87 @@ export function Chat(p: Props) {
                 </button>
               </div>
             )}
-            <div className="flex items-end gap-1.5">
-              <label className="grid h-11 w-11 shrink-0 cursor-pointer place-items-center rounded-full text-gray-500 hover:bg-gray-200" title="Enviar foto">
-                <Icono nombre="camara" className="h-6 w-6" />
-                <span className="sr-only">Enviar foto</span>
-                <input
-                  ref={fotoInput}
-                  type="file"
-                  accept="image/*"
-                  className="sr-only"
-                  onChange={(e) => {
-                    const f = e.target.files?.[0];
-                    setFoto(f ? { nombre: f.name, url: URL.createObjectURL(f) } : null);
+            {grabando !== null || preparando ? (
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={cancelarGrabacion}
+                  disabled={preparando}
+                  aria-label="Borrar nota de voz"
+                  className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-gray-500 hover:bg-gray-200 disabled:opacity-40"
+                >
+                  <Icono nombre="basura" className="h-6 w-6" />
+                </button>
+                <div className="flex min-h-11 flex-1 items-center gap-2 rounded-3xl bg-white px-4 text-base text-gray-700">
+                  {preparando ? (
+                    "Preparando audio…"
+                  ) : (
+                    <>
+                      <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-rose-600" aria-hidden />
+                      Grabando {Math.floor((grabando ?? 0) / 60)}:{String((grabando ?? 0) % 60).padStart(2, "0")}
+                    </>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void enviarGrabacion()}
+                  disabled={preparando}
+                  aria-label="Enviar nota de voz"
+                  className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-[#1fae53] text-white hover:bg-[#189446] active:scale-95 disabled:opacity-60"
+                >
+                  <Icono nombre="enviar" className="h-5 w-5" grosor={2} />
+                </button>
+              </div>
+            ) : (
+              <div className="flex items-end gap-1.5">
+                <label className="grid h-11 w-11 shrink-0 cursor-pointer place-items-center rounded-full text-gray-500 hover:bg-gray-200" title="Enviar foto">
+                  <Icono nombre="camara" className="h-6 w-6" />
+                  <span className="sr-only">Enviar foto</span>
+                  <input
+                    ref={fotoInput}
+                    type="file"
+                    accept="image/*"
+                    className="sr-only"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      setFoto(f ? { nombre: f.name, url: URL.createObjectURL(f) } : null);
+                    }}
+                  />
+                </label>
+                <textarea
+                  ref={texto}
+                  rows={1}
+                  placeholder={foto ? "Pie de foto (opcional)" : "Escribe un mensaje"}
+                  aria-label="Mensaje"
+                  maxLength={4096}
+                  enterKeyHint="send"
+                onInput={(e) => setHayTexto(e.currentTarget.value.trim() !== "")}
+                  className="field-sizing-content max-h-36 min-h-11 flex-1 resize-none rounded-3xl bg-white px-4 py-2.5 text-base text-gray-900 outline-none placeholder:text-gray-500"
+                  onKeyDown={(e) => {
+                    // En computador: Enter envía y Shift+Enter hace salto de línea.
+                    if (e.key === "Enter" && !e.shiftKey && window.matchMedia("(pointer: fine)").matches) {
+                      e.preventDefault();
+                      void enviar();
+                    }
                   }}
                 />
-              </label>
-              <textarea
-                ref={texto}
-                rows={1}
-                placeholder={foto ? "Pie de foto (opcional)" : "Escribe un mensaje"}
-                aria-label="Mensaje"
-                maxLength={4096}
-                enterKeyHint="send"
-                className="field-sizing-content max-h-36 min-h-11 flex-1 resize-none rounded-3xl bg-white px-4 py-2.5 text-base text-gray-900 outline-none placeholder:text-gray-500"
-                onKeyDown={(e) => {
-                  // En computador: Enter envía y Shift+Enter hace salto de línea.
-                  if (e.key === "Enter" && !e.shiftKey && window.matchMedia("(pointer: fine)").matches) {
-                    e.preventDefault();
-                    void enviar();
-                  }
-                }}
-              />
-              <button aria-label="Enviar" className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-[#1fae53] text-white hover:bg-[#189446] active:scale-95">
-                <Icono nombre="enviar" className="h-5 w-5" grosor={2} />
-              </button>
-            </div>
+                {hayTexto || foto ? (
+                  <button aria-label="Enviar" className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-[#1fae53] text-white hover:bg-[#189446] active:scale-95">
+                    <Icono nombre="enviar" className="h-5 w-5" grosor={2} />
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => void grabar()}
+                    aria-label="Grabar nota de voz"
+                    title="Grabar nota de voz"
+                    className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-[#1fae53] text-white hover:bg-[#189446] active:scale-95"
+                  >
+                    <Icono nombre="microfono" className="h-6 w-6" grosor={2} />
+                  </button>
+                )}
+              </div>
+            )}
           </form>
         )}
       </div>
