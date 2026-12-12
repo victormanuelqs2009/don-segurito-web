@@ -25,6 +25,7 @@ type OrdenDetalle = Orden & {
 
 const AVISOS: Record<string, string> = {
   "lead-creado": "Lead guardado. Ahora asígnale técnico y fecha para agendar la revisión.",
+  "orden-desde-chat": "Orden creada desde el chat de WhatsApp. Ya aparece en la agenda y en el tablero.",
   "lead-cliente-existente": "Ese teléfono ya estaba en Contactos: se le creó una orden nueva con sus datos.",
 };
 

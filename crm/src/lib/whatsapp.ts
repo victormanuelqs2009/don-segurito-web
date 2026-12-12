@@ -249,7 +249,7 @@ function unMensaje(item: Obj, evento: string | null): MensajeWebhook | null {
     estado: direccion === "entrante" ? "recibido" : estado,
     error,
     origen: str(k.origin),
-    nombre: str(conv.contact_name) ?? str(obj(conv.kapso).contact_name),
+    nombre: str(conv.contact_name) ?? str(obj(conv.kapso).contact_name) ?? str(k.contact_name),
     anuncioId: esAnuncio ? str(ref.source_id) : null,
     anuncioTitulo: esAnuncio ? (str(ref.headline) ?? str(ref.body)) : null,
     kapsoConversacionId: str(conv.id),
@@ -292,7 +292,7 @@ async function pagina(ruta: string, query: Record<string, string | undefined>): 
 }
 
 export function conversacionesKapso(despues?: string, telefono?: string): Promise<Pagina> {
-  return pagina("conversations", { limit: "100", after: despues, phone_number: telefono, fields: "kapso(default)" });
+  return pagina("conversations", { limit: "100", after: despues, phone_number: telefono, fields: "kapso(*)" });
 }
 
 export function mensajesKapso(conversacionId: string, despues?: string): Promise<Pagina> {
