@@ -71,7 +71,7 @@ export default async function ChatPage({ params }: PageProps<"/whatsapp/[id]">) 
       nuevaOrden={
         conv.telefono
           ? {
-              problema: primerEntrante,
+              textoCliente: primerEntrante,
               barrio: conv.clientes?.barrio ?? "",
               direccion: conv.clientes?.direccion ?? "",
               tecnicos: (tecnicos ?? []).map((t) => ({ id: t.id as string, nombre: t.nombre as string })),

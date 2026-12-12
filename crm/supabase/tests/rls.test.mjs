@@ -922,8 +922,9 @@ describe("WhatsApp", () => {
       assert.equal(new Date(o.fecha_revision).toISOString(), "2026-12-20T20:00:00.000Z");
       const cl = (await c.query("select barrio, direccion from clientes where id = $1", [o.cliente_id])).rows[0];
       assert.equal(cl.barrio, "Ciudad Jardín");
-      const rep = (await c.query("select public.crear_orden_desde_chat($1, 'reparacion', 'nevera', 'Cambiar empaque') id", [conv])).rows[0].id;
-      const r = (await c.query("select etapa, reparacion_aceptada, cliente_id from ordenes where id = $1", [rep])).rows[0];
+      const rep = (await c.query("select public.crear_orden_desde_chat($1, 'reparacion', 'nevera', '') id", [conv])).rows[0].id;
+      const r = (await c.query("select etapa, reparacion_aceptada, cliente_id, equipo_o_problema from ordenes where id = $1", [rep])).rows[0];
+      assert.equal(r.equipo_o_problema, "Nevera", "sin nota queda el equipo; el técnico anota el diagnóstico");
       assert.equal(r.etapa, "reparacion_aprobada");
       assert.equal(r.reparacion_aceptada, true);
       assert.equal(r.cliente_id, o.cliente_id, "las dos órdenes son del mismo contacto");

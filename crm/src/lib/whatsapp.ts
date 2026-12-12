@@ -191,8 +191,13 @@ function textoDe(m: Obj, tipo: string): string | null {
   if (tipo === "button") return str(obj(m.button).text);
   if (pie) return etiqueta ? `${etiqueta} · ${pie}` : pie;
   const k = obj(m.kapso);
-  return str(k.content) ?? etiqueta ?? null;
+  // Kapso describe los archivos como "Image attached (x.jpeg) [Size: …] URL: …": se quita esa parte.
+  const resto = str(k.content)?.replace(DESCRIPCION_KAPSO, "").trim() || null;
+  if (resto && etiqueta && etiqueta !== resto) return `${etiqueta} · ${resto}`;
+  return resto ?? etiqueta ?? null;
 }
+
+const DESCRIPCION_KAPSO = /^\s*(image|video|audio|voice|document|sticker|file)s? attached\s*\([^)]*\)\s*(\[[^\]]*\])?\s*(URL:\s*\S+)?/i;
 
 const ESTADOS: Record<string, string> = {
   received: "recibido",

@@ -25,7 +25,7 @@ function equipoDeTexto(t: string): TipoEquipo {
 /** Botón "Orden" del chat: abre el formulario para crear la orden del contacto. */
 export function CrearOrden(p: {
   conversacionId: string;
-  problema: string;
+  textoCliente: string;
   barrio: string;
   direccion: string;
   tecnicos: { id: string; nombre: string }[];
@@ -36,7 +36,7 @@ export function CrearOrden(p: {
       <button
         type="button"
         onClick={() => setAbierto(true)}
-        className="inline-flex min-h-9 shrink-0 items-center gap-1 rounded-full bg-acento px-3 text-sm font-bold text-white hover:bg-acento-oscuro"
+        className="inline-flex min-h-9 shrink-0 items-center gap-1 rounded-full bg-acento px-2.5 text-sm sm:px-3 font-bold text-white hover:bg-acento-oscuro"
       >
         <Icono nombre="mas_circulo" className="h-4 w-4" grosor={2.4} /> Orden
       </button>
@@ -48,8 +48,8 @@ export function CrearOrden(p: {
 function Formulario(p: Parameters<typeof CrearOrden>[0] & { onCerrar: () => void }) {
   const router = useRouter();
   const [tipo, setTipo] = useState<Tipo>("revision");
-  const [tipoEquipo, setTipoEquipo] = useState<TipoEquipo>(equipoDeTexto(p.problema));
-  const [problema, setProblema] = useState(p.problema.slice(0, 300));
+  const [tipoEquipo, setTipoEquipo] = useState<TipoEquipo>(equipoDeTexto(p.textoCliente));
+  const [problema, setProblema] = useState("");
   const [fecha, setFecha] = useState(`${hoyBogota()}T09:00`);
   const [tecnicoId, setTecnicoId] = useState("");
   const [barrio, setBarrio] = useState(p.barrio);
@@ -115,8 +115,8 @@ function Formulario(p: Parameters<typeof CrearOrden>[0] & { onCerrar: () => void
           </div>
 
           <label className="block text-sm font-medium text-gray-700">
-            Problema o trabajo
-            <textarea value={problema} onChange={(e) => setProblema(e.target.value)} rows={2} maxLength={500} className={`${claseInput} mt-1`} />
+            Nota para el técnico <span className="font-normal text-gray-500">(opcional)</span>
+            <textarea placeholder="El técnico anota el diagnóstico en la orden" value={problema} onChange={(e) => setProblema(e.target.value)} rows={2} maxLength={500} className={`${claseInput} mt-1`} />
           </label>
 
           <label className="block text-sm font-medium text-gray-700">
