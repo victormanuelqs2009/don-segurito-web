@@ -5,7 +5,10 @@ import { headers } from "next/headers";
 import { generarPdfOrden } from "@/lib/pdf/generar-orden";
 import { requireAdmin } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
+import { importarConversacion, sincronizarWhatsApp } from "@/lib/whatsapp-sincronizar";
 import { mensajeDeErrorDb } from "@/lib/errores";
+import { deInputFechaHora } from "@/lib/formato";
+import type { TipoEquipo } from "@/lib/tipos";
 import {
   LimiteKapso,
   MEDIA_WA,
@@ -14,9 +17,6 @@ import {
   enviarDocumento,
   enviarFoto,
   enviarTexto,
-  mensajeDeHistorial,
-  mensajesKapso,
-  paraImportar,
   ventanaAbierta,
   whatsappConfigurado,
 } from "@/lib/whatsapp";
@@ -82,29 +82,6 @@ export async function enviarMensaje(conversacionId: string, formData: FormData):
 // ---------------------------------------------------------------------
 // Historial de antes de conectar el CRM (lo guarda Kapso)
 // ---------------------------------------------------------------------
-const MAX_MENSAJES_POR_CHAT = 500;
-
-async function importarConversacion(
-  supabase: Awaited<ReturnType<typeof createClient>>,
-  conv: Record<string, unknown>,
-): Promise<number> {
-  const id = typeof conv.id === "string" ? conv.id : null;
-  if (!id) return 0;
-  const lote: ReturnType<typeof paraImportar>[] = [];
-  let despues: string | undefined;
-  do {
-    const p = await mensajesKapso(id, despues);
-    for (const m of p.data) {
-      const leido = mensajeDeHistorial(m, conv);
-      if (leido) lote.push(paraImportar(leido));
-    }
-    despues = p.despues ?? undefined;
-  } while (despues && lote.length < MAX_MENSAJES_POR_CHAT);
-  if (!lote.length) return 0;
-  const { data, error } = await supabase.rpc("wa_importar_historial", { p_mensajes: lote });
-  if (error) throw new Error(mensajeDeErrorDb(error));
-  return Number(data ?? 0);
-}
 
 /** Trae el historial de un chat (se llama sola al abrir un chat por primera vez). */
 export async function importarChat(conversacionId: string): Promise<{ ok: boolean; mensajes?: number; error?: string }> {
@@ -141,43 +118,26 @@ export interface EstadoHistorial {
   error?: string;
   ok?: string;
   faltan?: boolean;
+  pausa?: boolean;
+  chats?: number;
 }
 
-/** Trae todos los chats anteriores. Si son muchos, para a tiempo y se vuelve a tocar. */
+/** Sincroniza los chats con WhatsApp (lo llama la bandeja sola al abrirse y el botón). */
 export async function traerHistorial(): Promise<EstadoHistorial> {
   await requireAdmin();
   if (!whatsappConfigurado()) return { error: "WhatsApp aún no está conectado (faltan las llaves de Kapso en Vercel)." };
   const supabase = await createClient();
-  const limite = Date.now() + 45_000;
-  const { data: hechos } = await supabase.from("wa_conversaciones").select("kapso_conversacion_id").not("historial_at", "is", null);
-  const yaTraidos = new Set((hechos ?? []).map((h) => h.kapso_conversacion_id as string | null).filter(Boolean));
-
-  let chats = 0;
-  let mensajes = 0;
-  let despues: string | undefined;
-  try {
-    do {
-      const p = await conversacionesKapso(despues);
-      for (const conv of p.data) {
-        if (Date.now() > limite) {
-          revalidatePath("/whatsapp", "layout");
-          return { ok: `Traje ${chats} chats (${mensajes} mensajes). Faltan más: toca otra vez para seguir.`, faltan: true };
-        }
-        if (typeof conv.id === "string" && yaTraidos.has(conv.id)) continue;
-        mensajes += await importarConversacion(supabase, conv);
-        chats++;
-      }
-      despues = p.despues ?? undefined;
-    } while (despues);
-  } catch (e) {
-    revalidatePath("/whatsapp", "layout");
-    if (e instanceof LimiteKapso) {
-      return { ok: `Traje ${chats} chats (${mensajes} mensajes). Kapso pidió una pausa: espera un minuto y toca otra vez para seguir.`, faltan: true };
-    }
-    return { error: e instanceof Error ? e.message : "No se pudo traer el historial.", faltan: true };
+  const r = await sincronizarWhatsApp(supabase, 40_000);
+  if (r.chats) revalidatePath("/whatsapp", "layout");
+  if (r.error) return { error: r.error, faltan: true };
+  if (r.faltan) {
+    return {
+      ok: `Sincronicé ${r.chats} chats (${r.mensajes} mensajes). ${r.pausa ? "Kapso pidió una pausa" : "Faltan más"}: sigo en un momento.`,
+      faltan: true,
+      pausa: r.pausa,
+    };
   }
-  revalidatePath("/whatsapp", "layout");
-  return { ok: chats ? `Listo: traje ${chats} chats con ${mensajes} mensajes.` : "Ya tenías todos los chats al día." };
+  return { ok: r.chats ? `Al día: sincronicé ${r.chats} chats con ${r.mensajes} mensajes.` : "Todo al día." , chats: r.chats };
 }
 
 export async function marcarLeido(conversacionId: string): Promise<void> {
@@ -259,4 +219,41 @@ export async function ponerEtiquetas(conversacionId: string, etiquetas: string[]
   if (error) return { error: mensajeDeErrorDb(error) };
   revalidatePath("/whatsapp", "layout");
   return {};
+}
+
+// ---------------------------------------------------------------------
+// Crear la orden desde el chat (revisión agendada o reparación)
+// ---------------------------------------------------------------------
+export async function crearOrdenDesdeChat(
+  conversacionId: string,
+  datos: {
+    tipo: "revision" | "reparacion";
+    tipoEquipo: TipoEquipo;
+    problema: string;
+    fecha: string;
+    tecnicoId: string;
+    barrio: string;
+    direccion: string;
+  },
+): Promise<{ ok: true; ordenId: string } | { ok: false; error: string }> {
+  await requireAdmin();
+  if (!["revision", "reparacion"].includes(datos.tipo)) return { ok: false, error: "Elige si es revisión o reparación." };
+  if (!datos.problema.trim()) return { ok: false, error: "Describe el equipo o el problema." };
+  const fecha = deInputFechaHora(datos.fecha);
+  if (datos.tipo === "revision" && !fecha) return { ok: false, error: "Elige la fecha y hora de la revisión." };
+
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("crear_orden_desde_chat", {
+    p_conv: conversacionId,
+    p_tipo: datos.tipo,
+    p_tipo_equipo: datos.tipoEquipo,
+    p_problema: datos.problema.trim(),
+    p_fecha: fecha,
+    p_tecnico_id: datos.tecnicoId || null,
+    p_barrio: datos.barrio.trim() || null,
+    p_direccion: datos.direccion.trim() || null,
+  });
+  if (error || !data) return { ok: false, error: mensajeDeErrorDb(error) };
+  revalidatePath("/", "layout");
+  return { ok: true, ordenId: data as string };
 }

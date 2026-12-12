@@ -570,7 +570,11 @@ describe("finanzas", () => {
       assert.ok(lav);
       assert.equal(Number(lav.pauta), 350000);
       const totalLeads = filas.reduce((s, f) => s + f.leads, 0);
-      assert.equal(totalLeads, await count(c, "select count(*) n from ordenes"));
+      assert.equal(
+        totalLeads,
+        await count(c, "select count(*) n from clientes where (created_at at time zone 'America/Bogota')::date between $1 and $2", [desde, hasta]),
+        "los leads son los contactos nuevos",
+      );
       const totalIngresos = filas.reduce((s, f) => s + Number(f.ingresos), 0);
       assert.equal(totalIngresos, 210000);
     });
@@ -638,10 +642,10 @@ describe("meta ads", () => {
       assert.equal(Number(d5.conversaciones), 6);
       assert.equal(Number(dias[0].inversion), 0);
 
-      // Leads, revisiones y ventas cuentan solo órdenes de campañas Meta, en hora de Colombia
+      // Leads (contactos), revisiones y ventas: solo de campañas Meta, en hora de Colombia
       const total = (q) => c.query(q).then((r) => r.rows.reduce((t, f) => t + Number(Object.values(f)[0]), 0));
-      const esperadoLeads = await total(`select count(*) from ordenes o join campanas ca on ca.id = o.campana_id
-        where ca.plataforma = 'meta' and (o.created_at at time zone 'America/Bogota')::date between '2026-11-01' and '2026-12-31'`);
+      const esperadoLeads = await total(`select count(*) from clientes cl join campanas ca on ca.id = cl.campana_id
+        where ca.plataforma = 'meta' and (cl.created_at at time zone 'America/Bogota')::date between '2026-11-01' and '2026-12-31'`);
       const mes = (await c.query("select * from campanas_diario('2026-11-01', '2026-12-31')")).rows;
       assert.equal(mes.reduce((t, d) => t + d.leads, 0), esperadoLeads);
       const esperadoRev = await total(`select count(*) from ordenes o join campanas ca on ca.id = o.campana_id
@@ -855,46 +859,74 @@ describe("WhatsApp", () => {
     });
   });
 
-  test("un chat de un número nuevo crea el contacto y un lead (una sola vez)", async () => {
+  test("un chat de un número nuevo crea el contacto, sin orden", async () => {
     await comoServidor(async (c) => {
       await registrar(c, { tel: "3110000000", wamid: "wamid.n", texto: "Mi nevera no enfría" });
       await registrar(c, { tel: "3110000000", wamid: "wamid.n2", texto: "¿Me ayudan?" });
       const conv = (await c.query("select cliente_id from wa_conversaciones where telefono = '573110000000'")).rows[0];
       assert.ok(conv.cliente_id, "se creó el contacto");
-      const ordenes = (await c.query("select etapa, tipo_equipo, equipo_o_problema from ordenes where cliente_id = $1", [conv.cliente_id])).rows;
-      assert.equal(ordenes.length, 1, "un solo lead aunque escriba dos veces");
-      assert.equal(ordenes[0].etapa, "lead_nuevo");
-      assert.equal(ordenes[0].tipo_equipo, "nevera");
-      assert.equal(ordenes[0].equipo_o_problema, "Mi nevera no enfría");
+      assert.equal((await c.query("select count(*)::int n from clientes where telefono_whatsapp = '573110000000'")).rows[0].n, 1);
+      assert.equal((await c.query("select count(*)::int n from ordenes where cliente_id = $1", [conv.cliente_id])).rows[0].n, 0, "la orden nace al agendar");
     });
   });
 
-  test("traer el historial crea el contacto y un lead con el primer mensaje", async () => {
+  test("traer el historial crea el contacto con la fecha del primer mensaje", async () => {
     await comoServidor(async (c) => {
       const msgs = [
         { telefono: "3110000009", wamid: "hh2", direccion: "entrante", enviado_at: "2026-12-02T10:00:00Z", texto: "¿Sigue en pie?" },
         { telefono: "3110000009", wamid: "hh1", direccion: "entrante", enviado_at: "2026-12-01T10:00:00Z", texto: "Mi lavadora no centrifuga" },
       ];
       await c.query("select public.wa_importar_historial($1::jsonb)", [JSON.stringify(msgs)]);
-      const conv = (await c.query("select cliente_id from wa_conversaciones where telefono = '573110000009'")).rows[0];
-      assert.ok(conv.cliente_id);
-      const o = (await c.query("select etapa, tipo_equipo, equipo_o_problema, created_at from ordenes where cliente_id = $1", [conv.cliente_id])).rows;
-      assert.equal(o.length, 1);
-      assert.equal(o[0].tipo_equipo, "lavadora");
-      assert.equal(o[0].equipo_o_problema, "Mi lavadora no centrifuga");
-      assert.equal(new Date(o[0].created_at).toISOString(), "2026-12-01T10:00:00.000Z");
+      const cl = (await c.query("select c.id, c.created_at from clientes c where telefono_whatsapp = '573110000009'")).rows[0];
+      assert.ok(cl);
+      assert.equal(new Date(cl.created_at).toISOString(), "2026-12-01T10:00:00.000Z");
+      assert.equal((await c.query("select count(*)::int n from ordenes where cliente_id = $1", [cl.id])).rows[0].n, 0);
     });
   });
 
-  test("un cliente con una orden abierta no genera otro lead", async () => {
+  test("un chat de un contacto que ya existe se une a él", async () => {
     await comoServidor(async (c) => {
       const cl = (await c.query("insert into clientes (nombre, telefono_whatsapp) values ('Con orden', '3110000001') returning id")).rows[0].id;
-      await c.query("insert into ordenes (cliente_id, equipo_o_problema, etapa) values ($1, 'Lavadora', 'revisado')", [cl]);
       await registrar(c, { tel: "3110000001", wamid: "wamid.o", texto: "¿A qué hora vienen?" });
-      const n = (await c.query("select count(*)::int n from ordenes where cliente_id = $1", [cl])).rows[0].n;
-      assert.equal(n, 1);
       const conv = (await c.query("select cliente_id from wa_conversaciones where telefono = '573110000001'")).rows[0];
       assert.equal(conv.cliente_id, cl);
+    });
+  });
+
+  test("desde el chat se crea la orden de revisión o de reparación", async () => {
+    await comoServidor(async (c) => {
+      await registrar(c, { tel: "3110000044", wamid: "wamid.or", texto: "Mi lavadora bota agua" });
+      const conv = (await c.query("select id from wa_conversaciones where telefono = '573110000044'")).rows[0].id;
+      await c.query("set local role authenticated");
+      await c.query("select set_config('request.jwt.claims', $1, true)", [JSON.stringify({ sub: ids.tec1, role: "authenticated" })]);
+      await c.query("savepoint s");
+      await assert.rejects(
+        c.query("select public.crear_orden_desde_chat($1, 'revision', 'lavadora', 'x', now())", [conv]),
+        /administrador/,
+      );
+      await c.query("rollback to savepoint s");
+      await c.query("select set_config('request.jwt.claims', $1, true)", [JSON.stringify({ sub: ids.admin, role: "authenticated" })]);
+      await c.query("savepoint s2");
+      await assert.rejects(
+        c.query("select public.crear_orden_desde_chat($1, 'revision', 'lavadora', 'x')", [conv]),
+        /fecha/,
+      );
+      await c.query("rollback to savepoint s2");
+      const rev = (await c.query(
+        "select public.crear_orden_desde_chat($1, 'revision', 'lavadora', 'Bota agua', '2026-12-20 15:00-05', $2, 'Ciudad Jardín', 'Cra 100 # 5-10') id",
+        [conv, ids.t1],
+      )).rows[0].id;
+      const o = (await c.query("select etapa, fecha_revision, tecnico_id, cliente_id from ordenes where id = $1", [rev])).rows[0];
+      assert.equal(o.etapa, "revision_agendada");
+      assert.equal(o.tecnico_id, ids.t1);
+      assert.equal(new Date(o.fecha_revision).toISOString(), "2026-12-20T20:00:00.000Z");
+      const cl = (await c.query("select barrio, direccion from clientes where id = $1", [o.cliente_id])).rows[0];
+      assert.equal(cl.barrio, "Ciudad Jardín");
+      const rep = (await c.query("select public.crear_orden_desde_chat($1, 'reparacion', 'nevera', 'Cambiar empaque') id", [conv])).rows[0].id;
+      const r = (await c.query("select etapa, reparacion_aceptada, cliente_id from ordenes where id = $1", [rep])).rows[0];
+      assert.equal(r.etapa, "reparacion_aprobada");
+      assert.equal(r.reparacion_aceptada, true);
+      assert.equal(r.cliente_id, o.cliente_id, "las dos órdenes son del mismo contacto");
     });
   });
 
@@ -1014,8 +1046,10 @@ test("WhatsApp: un chat viejo con el mensaje de una campaña queda con esa campa
     const camp = (await c.query("insert into campanas (nombre, mensaje_whatsapp) values ('Neveras dic', 'Hola, quiero información sobre reparación de neveras') returning id")).rows[0].id;
     const msgs = [{ telefono: "3110000077", wamid: "hc1", direccion: "entrante", enviado_at: "2026-12-01T10:00:00Z", texto: "hola quiero informacion sobre reparacion de NEVERAS!!" }];
     await c.query("select public.wa_importar_historial($1::jsonb)", [JSON.stringify(msgs)]);
-    const r = (await c.query("select w.campana_id, o.campana_id oc from wa_conversaciones w join ordenes o on o.cliente_id = w.cliente_id where w.telefono = '573110000077'")).rows[0];
+    const r = (await c.query("select w.campana_id, cl.campana_id cc from wa_conversaciones w join clientes cl on cl.id = w.cliente_id where w.telefono = '573110000077'")).rows[0];
     assert.equal(r.campana_id, camp);
-    assert.equal(r.oc, camp);
+    assert.equal(r.cc, camp);
+    const f = (await c.query("select leads from public.finanzas_por_campana('2026-12-01', '2026-12-01') where campana_id = $1", [camp])).rows[0];
+    assert.equal(f.leads, 1, "el contacto cuenta como lead de la campaña");
   });
 });

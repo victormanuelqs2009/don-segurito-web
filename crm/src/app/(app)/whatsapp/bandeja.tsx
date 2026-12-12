@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import { diaBogota, formatoFechaCorta, formatoHora, hoyBogota } from "@/lib/formato";
 import { nombreChat } from "@/lib/whatsapp-formato";
@@ -39,20 +39,61 @@ function cuando(iso: string | null) {
   return diaBogota(iso) === hoyBogota() ? formatoHora(iso) : formatoFechaCorta(iso);
 }
 
-function TraerHistorial() {
-  const [estado, accion, trayendo] = useActionState<EstadoHistorial>(traerHistorial, {});
+const CADA_MS = 5 * 60_000; // revisa de nuevo cada 5 minutos mientras la bandeja está abierta
+const CLAVE = "wa-sincronizado-at";
+
+/** Sincroniza sola los chats con WhatsApp al abrir la bandeja (y cada 5 min); el botón la fuerza. */
+function Sincronizar() {
+  const [estado, setEstado] = useState<EstadoHistorial>({});
+  const [corriendo, setCorriendo] = useState(false);
+  const enCurso = useRef(false);
+
+  const correr = useCallback(async (forzar: boolean) => {
+    if (enCurso.current) return;
+    const ultima = Number(sessionStorage.getItem(CLAVE) ?? 0);
+    if (!forzar && Date.now() - ultima < CADA_MS) return;
+    enCurso.current = true;
+    setCorriendo(true);
+    try {
+      for (let vuelta = 0; vuelta < 8; vuelta++) {
+        const r = await traerHistorial();
+        setEstado(r);
+        if (!r.faltan || r.error) break;
+        await new Promise((ok) => setTimeout(ok, r.pausa ? 60_000 : 1_500));
+      }
+      sessionStorage.setItem(CLAVE, String(Date.now()));
+    } catch {
+      setEstado({ error: "No se pudo sincronizar. Revisa tu conexión." });
+    } finally {
+      enCurso.current = false;
+      setCorriendo(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    const primero = setTimeout(() => void correr(false), 300);
+    const t = setInterval(() => void correr(false), CADA_MS);
+    return () => {
+      clearTimeout(primero);
+      clearInterval(t);
+    };
+  }, [correr]);
+
+  const texto = corriendo ? "Sincronizando con WhatsApp…" : estado.error ? estado.error : estado.ok ?? "Sincronizado con WhatsApp";
   return (
-    <form action={accion} className="px-3 pb-2">
+    <div className="flex items-center gap-1.5 px-3 pb-2 text-xs">
       <button
-        disabled={trayendo}
-        className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-gray-200 bg-white px-3 text-xs font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-60"
+        type="button"
+        disabled={corriendo}
+        onClick={() => void correr(true)}
+        aria-label="Sincronizar ahora"
+        title="Sincronizar ahora"
+        className="grid h-8 w-8 shrink-0 place-items-center rounded-full border border-gray-200 bg-white text-gray-600 hover:bg-gray-50 disabled:opacity-60"
       >
-        <Icono nombre="sincronizar" className={`h-4 w-4 ${trayendo ? "animate-spin" : ""}`} />
-        {trayendo ? "Trayendo chats anteriores…" : estado.faltan ? "Seguir trayendo chats" : "Traer chats anteriores"}
+        <Icono nombre="sincronizar" className={`h-4 w-4 ${corriendo ? "animate-spin" : ""}`} />
       </button>
-      {estado.ok && <p className="mt-1.5 text-xs text-emerald-700">{estado.ok}</p>}
-      {estado.error && <p className="mt-1.5 text-xs text-rose-700">{estado.error}</p>}
-    </form>
+      <span className={`truncate ${estado.error && !corriendo ? "text-rose-700" : "text-gray-500"}`}>{texto}</span>
+    </div>
   );
 }
 
@@ -152,7 +193,7 @@ export function Bandeja({
             WhatsApp todavía no está conectado del todo: faltan las llaves de Kapso en Vercel (guía, sección G).
           </p>
         )}
-        {puedeTraer && <TraerHistorial />}
+        {puedeTraer && <Sincronizar />}
 
         <ul className="min-h-0 flex-1 divide-y divide-gray-100 md:overflow-y-auto">
           {visibles.map((c) => {

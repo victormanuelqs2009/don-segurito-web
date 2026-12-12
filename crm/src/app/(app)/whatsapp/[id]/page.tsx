@@ -15,7 +15,7 @@ const ETIQUETAS_BASE = ["Cotización", "Seguimiento", "Garantía", "Urgente", "A
 
 type Conv = WaConversacion & {
   historial_at: string | null;
-  clientes: { id: string; nombre: string; ordenes: { id: string; numero: number; etapa: Etapa; created_at: string }[] } | null;
+  clientes: { id: string; nombre: string; barrio: string | null; direccion: string | null; ordenes: { id: string; numero: number; etapa: Etapa; created_at: string }[] } | null;
   campanas: { nombre: string } | null;
 };
 
@@ -24,10 +24,10 @@ export default async function ChatPage({ params }: PageProps<"/whatsapp/[id]">) 
   const { id } = await params;
   const supabase = await createClient();
 
-  const [{ data: conv }, { data: ultimos }, { data: equipo }, { data: usadas }] = await Promise.all([
+  const [{ data: conv }, { data: ultimos }, { data: equipo }, { data: usadas }, { data: tecnicos }] = await Promise.all([
     supabase
       .from("wa_conversaciones")
-      .select("*, clientes(id, nombre, ordenes(id, numero, etapa, created_at)), campanas(nombre)")
+      .select("*, clientes(id, nombre, barrio, direccion, ordenes(id, numero, etapa, created_at)), campanas(nombre)")
       .eq("id", id)
       .maybeSingle<Conv>(),
     supabase
@@ -39,6 +39,7 @@ export default async function ChatPage({ params }: PageProps<"/whatsapp/[id]">) 
       .returns<WaMensaje[]>(),
     supabase.from("profiles").select("id, nombre").eq("rol", "admin").eq("activo", true).order("nombre"),
     supabase.from("wa_conversaciones").select("etiquetas").neq("etiquetas", "{}").limit(500),
+    supabase.from("tecnicos").select("id, nombre").eq("activo", true).order("nombre"),
   ]);
   if (!conv) notFound();
 
@@ -67,6 +68,16 @@ export default async function ChatPage({ params }: PageProps<"/whatsapp/[id]">) 
       anuncio={conv.anuncio_titulo}
       clienteId={conv.clientes?.id ?? null}
       nuevoLead={nuevoLead}
+      nuevaOrden={
+        conv.telefono
+          ? {
+              problema: primerEntrante,
+              barrio: conv.clientes?.barrio ?? "",
+              direccion: conv.clientes?.direccion ?? "",
+              tecnicos: (tecnicos ?? []).map((t) => ({ id: t.id as string, nombre: t.nombre as string })),
+            }
+          : null
+      }
       ordenes={ordenes}
       ultimoEntranteAt={conv.ultimo_entrante_at}
       noLeidos={conv.no_leidos}
