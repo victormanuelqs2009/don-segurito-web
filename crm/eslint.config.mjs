@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Codificador de notas de voz copiado de opus-recorder (código de terceros).
+    "public/audio/**",
   ]),
 ]);
 
