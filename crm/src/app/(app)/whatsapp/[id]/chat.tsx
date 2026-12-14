@@ -7,7 +7,7 @@ import { createClient } from "@/lib/supabase/client";
 import { comprimirImagen } from "@/lib/imagen";
 import { empezarGrabacion, MAX_SEGUNDOS, type Grabacion } from "@/lib/grabadora";
 import { diaBogota, enlaceWhatsApp, formatoHora, formatoTelefono, hoyBogota, nombreDia } from "@/lib/formato";
-import { horasRestantes, ventanaAbierta } from "@/lib/whatsapp-formato";
+import { TIPOS_AVISO, horasRestantes, ventanaAbierta } from "@/lib/whatsapp-formato";
 import type { EstadoWa, WaMensaje } from "@/lib/tipos";
 import { Avatar } from "@/components/ui";
 import { Icono } from "@/components/icono";
@@ -19,6 +19,8 @@ type Props = {
   nombre: string;
   telefono: string | null;
   usuario: string | null;
+  /** Id de WhatsApp (BSUID) para escribirle a quien no muestra su número. */
+  usuarioId: string | null;
   campana: string | null;
   anuncio: string | null;
   clienteId: string | null;
@@ -166,6 +168,40 @@ function Burbuja({
   );
 }
 
+function SeparadorDia({ dia, hoy }: { dia: string; hoy: string }) {
+  return (
+    <p className="my-2 text-center">
+      <span className="rounded-md bg-white/95 px-2.5 py-1 text-xs font-medium text-gray-600 shadow-[0_1px_0.5px_rgb(11_20_26/0.13)]">
+        {dia === hoy ? "Hoy" : nombreDia(dia, "largo")}
+      </span>
+    </p>
+  );
+}
+
+const AVISOS: Record<string, [string, string]> = {
+  unsupported: ["Mensaje que WhatsApp no pasa al CRM", "Mensajes que WhatsApp no pasa al CRM"],
+  errors: ["Mensaje que WhatsApp no pasa al CRM", "Mensajes que WhatsApp no pasa al CRM"],
+  media_placeholder: ["Archivo que WhatsApp no pasó al CRM", "Archivos que WhatsApp no pasó al CRM"],
+  revoke: ["Mensaje eliminado", "Mensajes eliminados"],
+};
+
+/** Aviso pequeño en el centro (no burbuja) para lo que WhatsApp no deja ver aquí. */
+function Aviso({ m, n }: { m: WaMensaje; n: number }) {
+  const [uno, varios] = AVISOS[m.tipo] ?? AVISOS.unsupported;
+  const verCelular = m.tipo !== "revoke";
+  return (
+    <p className="my-1 text-center">
+      <span
+        title={verCelular ? "Pueden ser encuestas, fotos o videos de “ver una vez”, eventos o mensajes viejos que WhatsApp no sincronizó." : undefined}
+        className="inline-block max-w-[90%] rounded-md bg-amber-50/95 px-2.5 py-1 text-xs text-amber-900 shadow-[0_1px_0.5px_rgb(11_20_26/0.13)]"
+      >
+        {n > 1 ? `${n} ${varios.toLowerCase()}` : uno}
+        {verCelular && (n > 1 ? " · míralos en el celular" : " · míralo en el celular")} · {formatoHora(m.enviado_at)}
+      </span>
+    </p>
+  );
+}
+
 export function Chat(p: Props) {
   const router = useRouter();
   const lista = useRef<HTMLDivElement>(null);
@@ -256,7 +292,7 @@ export function Chat(p: Props) {
 
   const abierta = ventanaAbierta(ultimoEntrante, ahora);
   const quedan = horasRestantes(ultimoEntrante, ahora);
-  const puedeEscribir = p.conectado && Boolean(p.telefono) && abierta;
+  const puedeEscribir = p.conectado && Boolean(p.telefono || p.usuarioId) && abierta;
 
   async function enviar(e?: React.FormEvent, nota?: File) {
     e?.preventDefault();
@@ -433,15 +469,23 @@ export function Chat(p: Props) {
             const anterior = mensajes[i - 1];
             const separador = !anterior || diaBogota(anterior.enviado_at) !== dia;
             const mismoLado = anterior && !separador && anterior.direccion === m.direccion;
+            // Ediciones sin texto (WhatsApp no manda el texto nuevo) no se muestran.
+            if (m.tipo === "edit" && !m.texto) return null;
+            // Lo que WhatsApp no entrega va como un aviso pequeño; varios seguidos se juntan en uno.
+            if (TIPOS_AVISO.has(m.tipo)) {
+              if (!separador && anterior && TIPOS_AVISO.has(anterior.tipo) && anterior.tipo === m.tipo) return null;
+              let n = 1;
+              while (mensajes[i + n] && mensajes[i + n].tipo === m.tipo && diaBogota(mensajes[i + n].enviado_at) === dia) n++;
+              return (
+                <li key={m.wamid} className="pt-1.5">
+                  {separador && <SeparadorDia dia={dia} hoy={hoy} />}
+                  <Aviso m={m} n={n} />
+                </li>
+              );
+            }
             return (
               <li key={m.wamid} className={mismoLado ? "" : "pt-1.5"}>
-                {separador && (
-                  <p className="my-2 text-center">
-                    <span className="rounded-md bg-white/95 px-2.5 py-1 text-xs font-medium text-gray-600 shadow-[0_1px_0.5px_rgb(11_20_26/0.13)]">
-                      {dia === hoy ? "Hoy" : nombreDia(dia, "largo")}
-                    </span>
-                  </p>
-                )}
+                {separador && <SeparadorDia dia={dia} hoy={hoy} />}
                 <Burbuja
                   m={m}
                   foto={(m as Pendiente).foto}
@@ -474,8 +518,8 @@ export function Chat(p: Props) {
           <p className="rounded-lg bg-white px-3 py-2.5 text-center text-sm text-gray-600">
             {!p.conectado
               ? "Para responder desde aquí falta conectar WhatsApp (llaves de Kapso en Vercel)."
-              : !p.telefono
-                ? "Este cliente usa nombre de usuario y no muestra su número: respóndele desde WhatsApp Business en el celular."
+              : !p.telefono && !p.usuarioId
+                ? "Este chat no tiene número ni usuario de WhatsApp: respóndele desde WhatsApp Business en el celular."
                 : ultimoEntrante
                   ? "Pasaron más de 24 horas desde su último mensaje: respóndele desde WhatsApp Business en el celular (sigue siendo gratis)."
                   : "Este cliente todavía no te ha escrito: escríbele desde WhatsApp Business en el celular."}

@@ -4,7 +4,7 @@ import { requireAdmin } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { etapaInfo } from "@/lib/formato";
 import { whatsappConfigurado } from "@/lib/whatsapp";
-import { nombreChat } from "@/lib/whatsapp-formato";
+import { esIdWhatsApp, nombreChat } from "@/lib/whatsapp-formato";
 import type { Etapa, WaConversacion, WaMensaje } from "@/lib/tipos";
 import { Chat } from "./chat";
 
@@ -15,6 +15,7 @@ const ETIQUETAS_BASE = ["Cotización", "Seguimiento", "Garantía", "Urgente", "A
 
 type Conv = WaConversacion & {
   historial_at: string | null;
+  wa_usuario_id: string | null;
   clientes: { id: string; nombre: string; barrio: string | null; direccion: string | null; ordenes: { id: string; numero: number; etapa: Etapa; created_at: string }[] } | null;
   campanas: { nombre: string } | null;
 };
@@ -46,7 +47,7 @@ export default async function ChatPage({ params }: PageProps<"/whatsapp/[id]">) 
   const mensajes = (ultimos ?? []).reverse();
   const primerEntrante = mensajes.find((m) => m.direccion === "entrante")?.texto ?? "";
   const nuevoLead = new URLSearchParams({
-    nombre: conv.nombre && /\p{L}/u.test(conv.nombre) ? conv.nombre : "",
+    nombre: conv.nombre && /\p{L}/u.test(conv.nombre) && !esIdWhatsApp(conv.nombre) ? conv.nombre : "",
     telefono: conv.telefono ?? "",
     ...(conv.campana_id ? { campana: conv.campana_id } : {}),
     ...(primerEntrante ? { problema: primerEntrante } : {}),
@@ -64,6 +65,7 @@ export default async function ChatPage({ params }: PageProps<"/whatsapp/[id]">) 
       nombre={nombreChat({ clienteNombre: conv.clientes?.nombre, nombre: conv.nombre, telefono: conv.telefono, usuario: conv.usuario })}
       telefono={conv.telefono}
       usuario={conv.usuario}
+      usuarioId={conv.wa_usuario_id}
       campana={conv.campanas?.nombre ?? null}
       anuncio={conv.anuncio_titulo}
       clienteId={conv.clientes?.id ?? null}
