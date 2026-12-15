@@ -22,14 +22,16 @@ function equipoDeTexto(t: string): TipoEquipo {
   return "lavadora";
 }
 
-/** Botón "Orden" del chat: abre el formulario para crear la orden del contacto. */
-export function CrearOrden(p: {
+export type DatosOrden = {
   conversacionId: string;
   textoCliente: string;
   barrio: string;
   direccion: string;
   tecnicos: { id: string; nombre: string }[];
-}) {
+};
+
+/** Botón "Orden" del chat: abre el formulario para crear la orden del contacto. */
+export function CrearOrden(p: DatosOrden) {
   const [abierto, setAbierto] = useState(false);
   return (
     <>
@@ -40,12 +42,12 @@ export function CrearOrden(p: {
       >
         <Icono nombre="mas_circulo" className="h-4 w-4" grosor={2.4} /> Orden
       </button>
-      {abierto && <Formulario {...p} onCerrar={() => setAbierto(false)} />}
+      {abierto && <FormularioOrden {...p} onCerrar={() => setAbierto(false)} />}
     </>
   );
 }
 
-function Formulario(p: Parameters<typeof CrearOrden>[0] & { onCerrar: () => void }) {
+export function FormularioOrden(p: DatosOrden & { onCerrar: () => void }) {
   const router = useRouter();
   const [tipo, setTipo] = useState<Tipo>("revision");
   const [tipoEquipo, setTipoEquipo] = useState<TipoEquipo>(equipoDeTexto(p.textoCliente));
@@ -67,7 +69,7 @@ function Formulario(p: Parameters<typeof CrearOrden>[0] & { onCerrar: () => void
   }
 
   return (
-    <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/40 md:items-center" onClick={p.onCerrar}>
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 md:items-center" onClick={p.onCerrar}>
       <div
         role="dialog"
         aria-modal="true"

@@ -2,21 +2,39 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { requireAdmin } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
-import { etapaInfo } from "@/lib/formato";
+import { totalAlCobrar } from "@/lib/formato";
 import { whatsappConfigurado } from "@/lib/whatsapp";
-import { esIdWhatsApp, nombreChat } from "@/lib/whatsapp-formato";
-import type { Etapa, WaConversacion, WaMensaje } from "@/lib/tipos";
+import { esIdWhatsApp, nombreChat, urlFotoChat } from "@/lib/whatsapp-formato";
+import type { Etapa, TipoEquipo, WaConversacion, WaMensaje } from "@/lib/tipos";
 import { Chat } from "./chat";
+import type { OrdenCliente } from "./panel-cliente";
 
 export const metadata: Metadata = { title: "Chat de WhatsApp" };
 
 /** Etiquetas que se ofrecen siempre (además de las que ya se usan). */
 const ETIQUETAS_BASE = ["Cotización", "Seguimiento", "Garantía", "Urgente", "Agendado", "No interesado"];
 
+type OrdenFila = {
+  id: string;
+  numero: number;
+  etapa: Etapa;
+  tipo_equipo: TipoEquipo;
+  equipo_o_problema: string;
+  fecha_revision: string | null;
+  created_at: string;
+  abono: number;
+  total_cobrado: number;
+  valor_revision_cobrado: number;
+  valor_mano_obra: number;
+  total_repuestos_cliente: number;
+  tecnicos: { nombre: string } | null;
+};
+
 type Conv = WaConversacion & {
   historial_at: string | null;
   wa_usuario_id: string | null;
-  clientes: { id: string; nombre: string; barrio: string | null; direccion: string | null; ordenes: { id: string; numero: number; etapa: Etapa; created_at: string }[] } | null;
+  foto_path: string | null;
+  clientes: { id: string; nombre: string; barrio: string | null; direccion: string | null; ordenes: OrdenFila[] } | null;
   campanas: { nombre: string } | null;
 };
 
@@ -25,10 +43,12 @@ export default async function ChatPage({ params }: PageProps<"/whatsapp/[id]">) 
   const { id } = await params;
   const supabase = await createClient();
 
-  const [{ data: conv }, { data: ultimos }, { data: equipo }, { data: usadas }, { data: tecnicos }] = await Promise.all([
+  const [{ data: conv }, { data: ultimos }, { data: equipo }, { data: usadas }, { data: tecnicos }, { data: respuestas }] = await Promise.all([
     supabase
       .from("wa_conversaciones")
-      .select("*, clientes(id, nombre, barrio, direccion, ordenes(id, numero, etapa, created_at)), campanas(nombre)")
+      .select(
+        "*, clientes(id, nombre, barrio, direccion, ordenes(id, numero, etapa, tipo_equipo, equipo_o_problema, fecha_revision, created_at, abono, total_cobrado, valor_revision_cobrado, valor_mano_obra, total_repuestos_cliente, tecnicos(nombre))), campanas(nombre)",
+      )
       .eq("id", id)
       .maybeSingle<Conv>(),
     supabase
@@ -41,6 +61,7 @@ export default async function ChatPage({ params }: PageProps<"/whatsapp/[id]">) 
     supabase.from("profiles").select("id, nombre").eq("rol", "admin").eq("activo", true).order("nombre"),
     supabase.from("wa_conversaciones").select("etiquetas").neq("etiquetas", "{}").limit(500),
     supabase.from("tecnicos").select("id, nombre").eq("activo", true).order("nombre"),
+    supabase.from("wa_respuestas_rapidas").select("id, titulo, texto").order("titulo").limit(100),
   ]);
   if (!conv) notFound();
 
@@ -53,10 +74,24 @@ export default async function ChatPage({ params }: PageProps<"/whatsapp/[id]">) 
     ...(primerEntrante ? { problema: primerEntrante } : {}),
   }).toString();
 
-  const ordenes = [...(conv.clientes?.ordenes ?? [])]
+  const ordenes: OrdenCliente[] = [...(conv.clientes?.ordenes ?? [])]
     .sort((a, b) => b.created_at.localeCompare(a.created_at))
-    .slice(0, 3)
-    .map((o) => ({ id: o.id, texto: `#${o.numero} · ${etapaInfo(o.etapa).nombre}` }));
+    .map((o) => {
+      const cobrada = o.etapa === "cobrado";
+      const total = cobrada ? o.total_cobrado : totalAlCobrar(o);
+      return {
+        id: o.id,
+        numero: o.numero,
+        etapa: o.etapa,
+        tipoEquipo: o.tipo_equipo,
+        problema: o.equipo_o_problema,
+        fechaRevision: o.fecha_revision,
+        creada: o.created_at,
+        tecnico: o.tecnicos?.nombre ?? null,
+        total,
+        saldo: cobrada || o.etapa === "perdido" ? 0 : Math.max(0, total - o.abono),
+      };
+    });
 
   return (
     <Chat
@@ -64,6 +99,10 @@ export default async function ChatPage({ params }: PageProps<"/whatsapp/[id]">) 
       id={id}
       nombre={nombreChat({ clienteNombre: conv.clientes?.nombre, nombre: conv.nombre, telefono: conv.telefono, usuario: conv.usuario })}
       telefono={conv.telefono}
+      foto={urlFotoChat(conv.id, conv.foto_path)}
+      barrio={conv.clientes?.barrio ?? null}
+      direccion={conv.clientes?.direccion ?? null}
+      respuestas={respuestas ?? []}
       usuario={conv.usuario}
       usuarioId={conv.wa_usuario_id}
       campana={conv.campanas?.nombre ?? null}

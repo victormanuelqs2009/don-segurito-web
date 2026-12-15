@@ -6,18 +6,25 @@ import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { comprimirImagen } from "@/lib/imagen";
 import { empezarGrabacion, MAX_SEGUNDOS, type Grabacion } from "@/lib/grabadora";
-import { diaBogota, enlaceWhatsApp, formatoHora, formatoTelefono, hoyBogota, nombreDia } from "@/lib/formato";
+import { diaBogota, enlaceWhatsApp, etapaInfo, formatoHora, formatoTelefono, hoyBogota, nombreDia } from "@/lib/formato";
 import { TIPOS_AVISO, horasRestantes, ventanaAbierta } from "@/lib/whatsapp-formato";
 import type { EstadoWa, WaMensaje } from "@/lib/tipos";
-import { Avatar } from "@/components/ui";
 import { Icono } from "@/components/icono";
-import { CrearOrden } from "./crear-orden";
-import { asignarChat, enviarMensaje, importarChat, marcarLeido, ponerEtiquetas } from "../actions";
+import { AvatarChat } from "../avatar-chat";
+import { CrearOrden, FormularioOrden } from "./crear-orden";
+import { PanelCliente, abiertaOrden, type OrdenCliente } from "./panel-cliente";
+import { RespuestasRapidas } from "./respuestas-rapidas";
+import { asignarChat, enviarMensaje, importarChat, marcarLeido, ponerEtiquetas, type RespuestaRapida } from "../actions";
 
 type Props = {
   id: string;
   nombre: string;
   telefono: string | null;
+  /** Foto que el equipo le puso (WhatsApp no da la de perfil). */
+  foto: string | null;
+  barrio: string | null;
+  direccion: string | null;
+  respuestas: RespuestaRapida[];
   usuario: string | null;
   /** Id de WhatsApp (BSUID) para escribirle a quien no muestra su número. */
   usuarioId: string | null;
@@ -26,7 +33,7 @@ type Props = {
   clienteId: string | null;
   nuevoLead: string;
   nuevaOrden: { textoCliente: string; barrio: string; direccion: string; tecnicos: { id: string; nombre: string }[] } | null;
-  ordenes: { id: string; texto: string }[];
+  ordenes: OrdenCliente[];
   ultimoEntranteAt: string | null;
   noLeidos: number;
   mensajes: WaMensaje[];
@@ -221,6 +228,9 @@ export function Chat(p: Props) {
   const grabacion = useRef<Grabacion | null>(null);
   const [grabando, setGrabando] = useState<number | null>(null); // segundos
   const [preparando, setPreparando] = useState(false);
+  const [info, setInfo] = useState(false);
+  const [creandoOrden, setCreandoOrden] = useState(false);
+  const [rapidas, setRapidas] = useState(false);
 
   // Lo del servidor + lo que llegó en vivo + lo que se está enviando, sin repetir.
   const mensajes = useMemo(() => {
@@ -394,6 +404,7 @@ export function Chat(p: Props) {
   useEffect(() => () => grabacion.current?.cancelar(), []);
 
   const hoy = hoyBogota();
+  const ordenesEnCurso = p.ordenes.filter(abiertaOrden).slice(0, 4);
   const subtitulo = [p.telefono ? formatoTelefono(p.telefono) : p.usuario ? `@${p.usuario}` : null, p.campana].filter(Boolean).join(" · ");
 
   return (
@@ -403,11 +414,14 @@ export function Chat(p: Props) {
         <Link href="/whatsapp" aria-label="Volver a los chats" className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-gray-600 hover:bg-gray-100 md:hidden">
           <Icono nombre="izquierda" className="h-6 w-6" grosor={2.2} />
         </Link>
-        <Avatar nombre={p.nombre.replace(/^@/, "")} className="h-10 w-10 shrink-0 text-sm" />
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-base font-bold text-gray-900">{p.nombre}</p>
-          {subtitulo && <p className="truncate text-xs text-gray-500">{subtitulo}</p>}
-        </div>
+        {/* Tocar la foto o el nombre abre la info del contacto, como en WhatsApp */}
+        <button type="button" onClick={() => setInfo(true)} className="flex min-w-0 flex-1 items-center gap-2 rounded-xl py-0.5 pr-1 text-left hover:bg-gray-50" title="Ver info del contacto">
+          <AvatarChat id={p.id} nombre={p.nombre} foto={p.foto} className="h-10 w-10 text-sm" />
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-base font-bold text-gray-900">{p.nombre}</span>
+            <span className="block truncate text-xs text-gray-500">{subtitulo || "Toca para ver la info del contacto"}</span>
+          </span>
+        </button>
         {p.nuevaOrden && <CrearOrden conversacionId={p.id} {...p.nuevaOrden} />}
         {p.clienteId ? (
           <Link href={`/clientes/${p.clienteId}`} aria-label="Ver contacto" title="Ver contacto" className="inline-flex min-h-9 min-w-9 shrink-0 items-center justify-center gap-1.5 rounded-full border border-gray-300 px-2 sm:px-3 text-sm font-semibold text-gray-700 hover:bg-gray-50">
@@ -436,13 +450,19 @@ export function Chat(p: Props) {
       <PanelEquipo id={p.id} asignadoA={p.asignadoA} etiquetas={p.etiquetas} equipo={p.equipo} sugeridas={p.sugeridas} />
 
       {(p.ordenes.length > 0 || p.anuncio) && (
-        <div className="flex shrink-0 gap-1.5 overflow-x-auto border-b border-gray-200 bg-white/90 px-3 py-1.5 text-xs">
-          {p.anuncio && <span className="shrink-0 rounded-full bg-marca-claro px-2.5 py-1 font-semibold text-marca">Anuncio: {p.anuncio}</span>}
-          {p.ordenes.map((o) => (
-            <Link key={o.id} href={`/ordenes/${o.id}`} className="shrink-0 rounded-full bg-gray-100 px-2.5 py-1 font-semibold text-gray-700 hover:bg-gray-200">
-              {o.texto}
+        <div className="flex shrink-0 items-center gap-1.5 overflow-x-auto border-b border-gray-200 bg-white/90 px-3 py-1.5 text-xs">
+          {p.ordenes.length > 0 && (
+            <button type="button" onClick={() => setInfo(true)} className="inline-flex shrink-0 items-center gap-1 rounded-full border border-gray-300 bg-white px-2.5 py-1 font-semibold text-gray-700 hover:bg-gray-50">
+              <Icono nombre="ordenes" className="h-3.5 w-3.5" />
+              {p.ordenes.length === 1 ? "1 orden" : `${p.ordenes.length} órdenes`}
+            </button>
+          )}
+          {ordenesEnCurso.map((o) => (
+            <Link key={o.id} href={`/ordenes/${o.id}`} className={`shrink-0 rounded-full px-2.5 py-1 font-semibold hover:opacity-80 ${etapaInfo(o.etapa).color}`}>
+              #{o.numero} · {etapaInfo(o.etapa).nombre}
             </Link>
           ))}
+          {p.anuncio && <span className="shrink-0 rounded-full bg-marca-claro px-2.5 py-1 font-semibold text-marca">Anuncio: {p.anuncio}</span>}
         </div>
       )}
 
@@ -534,6 +554,21 @@ export function Chat(p: Props) {
                 <Cita m={respondiendo} nombre={p.nombre} onQuitar={() => setRespondiendo(null)} />
               </div>
             )}
+            {rapidas && (
+              <RespuestasRapidas
+                iniciales={p.respuestas}
+                nombre={p.nombre}
+                onCerrar={() => setRapidas(false)}
+                onElegir={(t) => {
+                  if (texto.current) {
+                    texto.current.value = t;
+                    texto.current.focus();
+                  }
+                  setHayTexto(true);
+                  setRapidas(false);
+                }}
+              />
+            )}
             {foto && (
               <div className="mb-2 flex items-center gap-2 rounded-lg bg-white p-1.5 pr-3 text-sm text-gray-700">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -583,8 +618,18 @@ export function Chat(p: Props) {
                 </button>
               </div>
             ) : (
-              <div className="flex items-end gap-1.5">
-                <label className="grid h-11 w-11 shrink-0 cursor-pointer place-items-center rounded-full text-gray-500 hover:bg-gray-200" title="Enviar foto">
+              <div className="flex items-end gap-0.5 sm:gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setRapidas(!rapidas)}
+                  aria-pressed={rapidas}
+                  aria-label="Respuestas rápidas"
+                  title="Respuestas rápidas"
+                  className={`grid h-11 w-10 shrink-0 place-items-center rounded-full text-xl hover:bg-gray-200 sm:w-11 ${rapidas ? "bg-gray-200" : ""}`}
+                >
+                  <span aria-hidden>⚡</span>
+                </button>
+                <label className="grid h-11 w-10 sm:w-11 shrink-0 cursor-pointer place-items-center rounded-full text-gray-500 hover:bg-gray-200" title="Enviar foto">
                   <Icono nombre="camara" className="h-6 w-6" />
                   <span className="sr-only">Enviar foto</span>
                   <input
@@ -635,6 +680,26 @@ export function Chat(p: Props) {
           </form>
         )}
       </div>
+
+      {info && (
+        <PanelCliente
+          id={p.id}
+          nombre={p.nombre}
+          foto={p.foto}
+          telefono={p.telefono}
+          usuario={p.usuario}
+          barrio={p.barrio}
+          direccion={p.direccion}
+          campana={p.campana}
+          anuncio={p.anuncio}
+          clienteId={p.clienteId}
+          nuevoLead={p.nuevoLead}
+          ordenes={p.ordenes}
+          onCrearOrden={p.nuevaOrden ? () => setCreandoOrden(true) : null}
+          onCerrar={() => setInfo(false)}
+        />
+      )}
+      {creandoOrden && p.nuevaOrden && <FormularioOrden conversacionId={p.id} {...p.nuevaOrden} onCerrar={() => setCreandoOrden(false)} />}
     </div>
   );
 }

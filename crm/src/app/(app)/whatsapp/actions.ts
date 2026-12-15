@@ -265,3 +265,68 @@ export async function crearOrdenDesdeChat(
   revalidatePath("/", "layout");
   return { ok: true, ordenId: data as string };
 }
+
+// ---------------------------------------------------------------------
+// Foto del contacto (WhatsApp no entrega la foto de perfil)
+// ---------------------------------------------------------------------
+const EXT_FOTO: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
+
+export async function ponerFotoChat(conversacionId: string, formData: FormData): Promise<{ error?: string }> {
+  await requireAdmin();
+  const foto = formData.get("foto");
+  if (!(foto instanceof File) || foto.size === 0) return { error: "Elige una foto." };
+  const ext = EXT_FOTO[foto.type];
+  if (!ext || foto.size > 2 * 1024 * 1024) return { error: "La foto debe ser JPG, PNG o WebP de menos de 2 MB." };
+
+  const supabase = await createClient();
+  const { data: conv } = await supabase.from("wa_conversaciones").select("foto_path").eq("id", conversacionId).maybeSingle<{ foto_path: string | null }>();
+  if (!conv) return { error: "No se encontró el chat." };
+
+  const ruta = `${conversacionId}/${Date.now()}.${ext}`;
+  const { error: errSubir } = await supabase.storage.from("wa-fotos").upload(ruta, foto, { contentType: foto.type, upsert: false });
+  if (errSubir) return { error: "No se pudo subir la foto. Intenta de nuevo." };
+  const { error } = await supabase.from("wa_conversaciones").update({ foto_path: ruta }).eq("id", conversacionId);
+  if (error) {
+    await supabase.storage.from("wa-fotos").remove([ruta]);
+    return { error: mensajeDeErrorDb(error) };
+  }
+  if (conv.foto_path) await supabase.storage.from("wa-fotos").remove([conv.foto_path]);
+  revalidatePath("/whatsapp", "layout");
+  return {};
+}
+
+export async function quitarFotoChat(conversacionId: string): Promise<{ error?: string }> {
+  await requireAdmin();
+  const supabase = await createClient();
+  const { data: conv } = await supabase.from("wa_conversaciones").select("foto_path").eq("id", conversacionId).maybeSingle<{ foto_path: string | null }>();
+  if (!conv?.foto_path) return {};
+  const { error } = await supabase.from("wa_conversaciones").update({ foto_path: null }).eq("id", conversacionId);
+  if (error) return { error: mensajeDeErrorDb(error) };
+  await supabase.storage.from("wa-fotos").remove([conv.foto_path]);
+  revalidatePath("/whatsapp", "layout");
+  return {};
+}
+
+// ---------------------------------------------------------------------
+// Respuestas rápidas (del equipo)
+// ---------------------------------------------------------------------
+export type RespuestaRapida = { id: string; titulo: string; texto: string };
+
+export async function guardarRespuestaRapida(titulo: string, texto: string): Promise<{ ok: true; respuesta: RespuestaRapida } | { ok: false; error: string }> {
+  await requireAdmin();
+  const t = titulo.trim().slice(0, 40);
+  const x = texto.trim();
+  if (!t || !x) return { ok: false, error: "Escribe un nombre corto y el texto." };
+  if (x.length > 1000) return { ok: false, error: "El texto es muy largo (máximo 1.000 letras)." };
+  const supabase = await createClient();
+  const { data, error } = await supabase.from("wa_respuestas_rapidas").insert({ titulo: t, texto: x }).select("id, titulo, texto").single<RespuestaRapida>();
+  if (error || !data) return { ok: false, error: mensajeDeErrorDb(error) };
+  return { ok: true, respuesta: data };
+}
+
+export async function borrarRespuestaRapida(id: string): Promise<{ error?: string }> {
+  await requireAdmin();
+  const supabase = await createClient();
+  const { error } = await supabase.from("wa_respuestas_rapidas").delete().eq("id", id);
+  return error ? { error: mensajeDeErrorDb(error) } : {};
+}
