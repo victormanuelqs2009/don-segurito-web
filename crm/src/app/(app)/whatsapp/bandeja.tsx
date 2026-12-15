@@ -3,10 +3,11 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { usePathname } from "next/navigation";
-import { diaBogota, formatoFechaCorta, formatoHora, hoyBogota } from "@/lib/formato";
+import { diaBogota, etapaInfo, formatoFechaCorta, formatoHora, hoyBogota } from "@/lib/formato";
 import { nombreChat } from "@/lib/whatsapp-formato";
-import { Avatar } from "@/components/ui";
+import type { Etapa } from "@/lib/tipos";
 import { Icono } from "@/components/icono";
+import { AvatarChat } from "./avatar-chat";
 import { EnVivo } from "./en-vivo";
 import { traerHistorial, type EstadoHistorial } from "./actions";
 
@@ -24,6 +25,10 @@ export interface ChatLista {
   asignado_a: string | null;
   etiquetas: string[];
   asignadoNombre?: string | null;
+  /** Foto que el equipo le puso al chat. */
+  foto: string | null;
+  /** Etapa de la orden más reciente del cliente. */
+  etapa: Etapa | null;
 }
 
 type Filtro = "todos" | "sin_leer" | "mios" | "sin_asignar";
@@ -202,7 +207,7 @@ export function Bandeja({
                   className={`flex items-center gap-3 px-4 py-3 ${on ? "bg-[#f0f2f5]" : "hover:bg-gray-50 active:bg-gray-100"}`}
                   aria-current={on ? "page" : undefined}
                 >
-                  <Avatar nombre={nombre.replace(/^@/, "")} className="h-12 w-12 text-sm" />
+                  <AvatarChat id={c.id} nombre={nombre} foto={c.foto} className="h-12 w-12 text-sm" />
                   <div className="min-w-0 flex-1">
                     <div className="flex items-baseline gap-2">
                       <p className={`truncate text-[15px] ${nuevo ? "font-extrabold text-gray-900" : "font-semibold text-gray-800"}`}>{nombre}</p>
@@ -219,8 +224,9 @@ export function Bandeja({
                         </span>
                       )}
                     </div>
-                    {(c.campana || c.asignadoNombre || (c.etiquetas ?? []).length > 0) && (
+                    {(c.campana || c.asignadoNombre || c.etapa || (c.etiquetas ?? []).length > 0) && (
                       <p className="mt-0.5 flex gap-1.5 truncate text-[11px] font-semibold">
+                        {c.etapa && <span className={`shrink-0 rounded px-1.5 uppercase ${etapaInfo(c.etapa).color}`}>{etapaInfo(c.etapa).nombre}</span>}
                         {c.asignadoNombre && <span className="text-gray-600">👤 {c.asignadoNombre.split(" ")[0]}</span>}
                         {(c.etiquetas ?? []).slice(0, 3).map((e) => (
                           <span key={e} className="rounded bg-amber-100 px-1.5 text-amber-900">

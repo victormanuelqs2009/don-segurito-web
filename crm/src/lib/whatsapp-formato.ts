@@ -33,3 +33,8 @@ export function nombreChat(c: { clienteNombre?: string | null; nombre: string | 
   if (c.telefono) return formatoTelefono(c.telefono);
   return c.usuario ? `@${c.usuario}` : "Contacto";
 }
+
+/** Ruta de la foto que el equipo le puso al chat (pasa por el CRM; el bucket es privado). */
+export function urlFotoChat(id: string, fotoPath: string | null | undefined): string | null {
+  return fotoPath ? `/api/whatsapp/foto/${id}?v=${encodeURIComponent(fotoPath.split("/").pop() ?? "")}` : null;
+}
