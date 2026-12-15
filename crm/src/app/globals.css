@@ -56,6 +56,51 @@
 html {
   -webkit-tap-highlight-color: transparent;
   text-size-adjust: 100%;
+  /* Sin el rebote/brillo al llegar al borde ni el "jalar para recargar" de
+     Chrome (que recarga toda la página). La app tiene el suyo, más suave. */
+  overscroll-behavior: none;
+  /* Sin la espera del doble toque para hacer zoom: cada toque responde ya. */
+  touch-action: manipulation;
+}
+body {
+  overscroll-behavior: none;
+}
+
+/* Como en una app: los botones, menús, íconos y tarjetas no se seleccionan
+   como texto al mantenerlos presionados, y las imágenes no se arrastran.
+   Los textos normales (teléfonos, direcciones, notas) sí se pueden copiar. */
+a,
+button,
+summary,
+label,
+nav,
+header,
+img,
+svg,
+[role="button"] {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+img {
+  -webkit-user-drag: none;
+}
+input,
+textarea,
+[contenteditable="true"],
+.seleccionable,
+.seleccionable * {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+/* Abierta como app (instalada): el cursor de "mano" no tiene sentido. */
+@media (hover: none) {
+  a,
+  button,
+  summary {
+    cursor: default;
+  }
 }
 
 body {

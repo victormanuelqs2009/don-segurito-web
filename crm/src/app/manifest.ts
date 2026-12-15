@@ -10,6 +10,11 @@ export default function manifest(): MetadataRoute.Manifest {
     start_url: "/",
     scope: "/",
     display: "standalone",
+    display_override: ["standalone"],
+    // Si la app ya está abierta, un acceso directo la reutiliza en vez de abrir otra ventana.
+    launch_handler: { client_mode: ["navigate-existing", "auto"] },
+    categories: ["business", "productivity"],
+    prefer_related_applications: false,
     orientation: "portrait",
     background_color: "#ffffff",
     theme_color: "#0c1f3d",

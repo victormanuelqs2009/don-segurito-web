@@ -24,3 +24,13 @@ El archivo `crm/public/.well-known/assetlinks.json` tiene la huella SHA-256 de
 esa llave. Gracias a él la app se abre sin la barra de direcciones. Si algún día
 se sube a Play Store, hay que agregar ahí también la huella de "App signing" de
 Google Play.
+
+## ¿Se ve la barra de direcciones?
+Si al abrir la app aparece arriba la dirección `app.donsegurito.com`, casi
+siempre es una de estas:
+- Se abrió desde Chrome (pestaña o acceso directo viejo) y no desde el ícono
+  de la app. Borra el acceso directo y abre el ícono **Don Segurito**.
+- Se instaló una APK firmada con otra llave (la huella no coincide con
+  `assetlinks.json`). Desinstala e instala la última de Releases.
+- El celular no tiene un navegador compatible: desde la versión con
+  `FALLBACK_TYPE=webview` la app abre en su propia vista, sin barra.
