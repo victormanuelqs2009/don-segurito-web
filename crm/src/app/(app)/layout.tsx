@@ -4,6 +4,8 @@ import { requireUsuario } from "@/lib/auth";
 import { BarraInferior, MenuLateral } from "@/components/navegacion";
 import { Icono } from "@/components/icono";
 import { Avatar } from "@/components/ui";
+import { TirarParaActualizar } from "@/components/tirar-para-actualizar";
+import { AvisoInstalar } from "@/components/instalar-app";
 
 function Marca({ claro }: { claro?: boolean }) {
   return (
@@ -62,11 +64,13 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           </div>
         </header>
         <main id="contenido" className="pb-barra mx-auto max-w-[1800px] px-4 pt-5 md:px-8 md:py-8 md:pb-10">
+          <AvisoInstalar />
           {children}
         </main>
       </div>
 
       <BarraInferior rol={usuario.rol} />
+      <TirarParaActualizar />
     </div>
   );
 }

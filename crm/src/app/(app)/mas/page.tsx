@@ -6,6 +6,7 @@ import { MENU_ADMIN } from "@/lib/menu";
 import { Avatar } from "@/components/ui";
 import { nombreDeAcceso } from "@/lib/usuarios";
 import { CambiarContrasena } from "./cambiar-contrasena";
+import { SeccionInstalar } from "@/components/instalar-app";
 
 export const metadata: Metadata = { title: "Más" };
 
@@ -47,25 +48,7 @@ export default async function MasPage() {
         </section>
       )}
 
-      <details className="tarjeta group overflow-hidden">
-        <summary className="sin-flecha flex min-h-16 cursor-pointer items-center gap-3 px-4 py-3 font-semibold text-gray-800 hover:bg-gray-50">
-          <span className="grid h-10 w-10 place-items-center rounded-xl bg-acento-claro text-acento-oscuro">
-            <Icono nombre="instalar" className="h-5 w-5" />
-          </span>
-          <span className="flex-1">Instalar la app en el celular</span>
-          <Icono nombre="derecha" className="h-5 w-5 text-gray-400 transition-transform group-open:rotate-90" />
-        </summary>
-        <div className="space-y-2 border-t border-gray-100 px-4 py-3 text-sm text-gray-600">
-          <p>
-            <b className="text-gray-800">Android (Chrome):</b> toca los tres puntos ⋮ arriba a la derecha y elige &quot;Instalar
-            aplicación&quot; o &quot;Agregar a la pantalla principal&quot;.
-          </p>
-          <p>
-            <b className="text-gray-800">iPhone (Safari):</b> toca el botón Compartir (cuadro con flecha) y elige &quot;Agregar a
-            inicio&quot;.
-          </p>
-        </div>
-      </details>
+      <SeccionInstalar />
 
       <CambiarContrasena />
 

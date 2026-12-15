@@ -26,6 +26,10 @@
             <meta-data android:name="android.support.customtabs.trusted.SPLASH_SCREEN_FADE_OUT_DURATION" android:value="300" />
             <meta-data android:name="android.support.customtabs.trusted.FILE_PROVIDER_AUTHORITY" android:value="com.donsegurito.app.fileprovider" />
             <meta-data android:name="android.support.customtabs.trusted.SCREEN_ORIENTATION" android:value="portrait" />
+            <!-- Si el celular no tiene un navegador compatible (Chrome, Edge, Samsung
+                 Internet recientes), la app abre en su propia vista web y no en una
+                 pestaña con barra de direcciones. -->
+            <meta-data android:name="android.support.customtabs.trusted.FALLBACK_TYPE" android:value="webview" />
 
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
