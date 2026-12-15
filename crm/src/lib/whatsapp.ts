@@ -1,5 +1,6 @@
 import "server-only";
 import { createHmac, timingSafeEqual } from "node:crypto";
+import { NO_SOPORTADO, esIdWhatsApp } from "./whatsapp-formato";
 
 /**
  * WhatsApp por medio de Kapso (socio oficial de Meta). El número sigue en la
@@ -41,6 +42,9 @@ type RespuestaEnvio = { ok: true; wamid: string; mediaId?: string } | { ok: fals
 
 function mensajeDeError(status: number, cuerpo: unknown): string {
   const e = (cuerpo as { error?: { code?: number; message?: string; error_data?: { details?: string } } })?.error;
+  if (e?.code === 131062) {
+    return "WhatsApp todavía no deja escribirle desde aquí a este cliente (usa nombre de usuario). Respóndele desde WhatsApp Business en el celular.";
+  }
   if (e?.code === 131047 || /24 hours|re-engagement/i.test(e?.message ?? "")) {
     return "Pasaron más de 24 horas desde el último mensaje del cliente. Escríbele desde WhatsApp Business en el celular.";
   }
@@ -60,12 +64,20 @@ async function llamar(ruta: string, init: RequestInit): Promise<{ status: number
   return { status: r.status, cuerpo };
 }
 
-async function enviar(para: string, contenido: Record<string, unknown>): Promise<RespuestaEnvio> {
+/**
+ * A quién se escribe: el número o, si el cliente usa nombre de usuario y no
+ * muestra su número, su id de WhatsApp (BSUID, p. ej. "CO.1739793537494796"),
+ * que Meta recibe en `recipient` en vez de `to`.
+ */
+export type Destino = { telefono: string } | { usuarioId: string };
+
+async function enviar(para: Destino, contenido: Record<string, unknown>): Promise<RespuestaEnvio> {
+  const destino = "telefono" in para ? { to: para.telefono } : { recipient: para.usuarioId };
   try {
     const { status, cuerpo } = await llamar("messages", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ messaging_product: "whatsapp", recipient_type: "individual", to: para, ...contenido }),
+      body: JSON.stringify({ messaging_product: "whatsapp", recipient_type: "individual", ...destino, ...contenido }),
     });
     const wamid = (cuerpo as { messages?: { id?: string }[] })?.messages?.[0]?.id;
     if (status >= 300 || !wamid) return { ok: false, error: mensajeDeError(status, cuerpo) };
@@ -78,7 +90,7 @@ async function enviar(para: string, contenido: Record<string, unknown>): Promise
 /** Responder citando: WhatsApp muestra el mensaje citado encima. */
 const cita = (responderA?: string | null) => (responderA ? { context: { message_id: responderA } } : {});
 
-export function enviarTexto(para: string, texto: string, responderA?: string | null): Promise<RespuestaEnvio> {
+export function enviarTexto(para: Destino, texto: string, responderA?: string | null): Promise<RespuestaEnvio> {
   return enviar(para, { type: "text", text: { body: texto, preview_url: true }, ...cita(responderA) });
 }
 
@@ -92,7 +104,7 @@ async function subir(archivo: File, tipo: string, nombre: string): Promise<{ id:
   return status >= 300 || !id ? { error: mensajeDeError(status, cuerpo) } : { id };
 }
 
-export async function enviarFoto(para: string, foto: File, pie?: string, responderA?: string | null): Promise<RespuestaEnvio> {
+export async function enviarFoto(para: Destino, foto: File, pie?: string, responderA?: string | null): Promise<RespuestaEnvio> {
   try {
     const s = await subir(foto, foto.type || "image/jpeg", foto.name || "foto.jpg");
     if ("error" in s) return { ok: false, error: s.error };
@@ -104,7 +116,7 @@ export async function enviarFoto(para: string, foto: File, pie?: string, respond
 }
 
 /** Un PDF (orden de servicio, recibo de abono) con su mensaje. */
-export async function enviarDocumento(para: string, pdf: Uint8Array, nombre: string, pie?: string): Promise<RespuestaEnvio> {
+export async function enviarDocumento(para: Destino, pdf: Uint8Array, nombre: string, pie?: string): Promise<RespuestaEnvio> {
   try {
     const s = await subir(new File([pdf as BlobPart], nombre, { type: "application/pdf" }), "application/pdf", nombre);
     if ("error" in s) return { ok: false, error: s.error };
@@ -116,7 +128,7 @@ export async function enviarDocumento(para: string, pdf: Uint8Array, nombre: str
 }
 
 /** Nota de voz: ogg/opus sale como nota de voz; mp3 como audio normal. */
-export async function enviarAudio(para: string, audio: File, responderA?: string | null): Promise<RespuestaEnvio> {
+export async function enviarAudio(para: Destino, audio: File, responderA?: string | null): Promise<RespuestaEnvio> {
   try {
     const ogg = audio.type.startsWith("audio/ogg");
     const s = await subir(audio, ogg ? "audio/ogg" : "audio/mpeg", ogg ? "nota.ogg" : "nota.mp3");
@@ -170,14 +182,25 @@ const ETIQUETAS: Record<string, string> = {
   contacts: "👤 Contacto",
   reaction: "Reacción",
   template: "Plantilla",
-  unsupported: "Mensaje que WhatsApp no deja ver aquí (míralo en el celular)",
-  errors: "Mensaje que WhatsApp no deja ver aquí (míralo en el celular)",
+  unsupported: NO_SOPORTADO,
+  errors: NO_SOPORTADO,
+  media_placeholder: "📎 Archivo que WhatsApp no pasó al CRM",
+  revoke: "🚫 Mensaje eliminado",
 };
 
 /** Texto para mostrar: el cuerpo, el pie de la foto o una etiqueta del tipo. */
 function textoDe(m: Obj, tipo: string): string | null {
+  // Lo que WhatsApp no entrega (encuestas, fotos de "ver una vez", eventos,
+  // mensajes viejos que no se sincronizaron) llega sin contenido y Kapso
+  // agrega "[Unsupported message - Error 131051]…": solo queda el aviso.
+  if (tipo === "unsupported" || tipo === "errors") return NO_SOPORTADO;
   const t = str(obj(m.text).body);
   if (t) return t;
+  if (tipo === "edit") {
+    const e = obj(m.edit);
+    const nuevo = str(obj(obj(e.message).text).body) ?? str(obj(e.text).body);
+    return nuevo ? `✏️ Editado: ${nuevo}` : null;
+  }
   const parte = obj(m[tipo]);
   const pie = str(parte.caption);
   const etiqueta = ETIQUETAS[tipo];
@@ -224,7 +247,9 @@ function unMensaje(item: Obj, evento: string | null): MensajeWebhook | null {
   const telefono = str(conv.phone_number) ?? (direccion === "entrante" ? str(m.from) : str(m.to));
   const usuarioId =
     str(conv.business_scoped_user_id) ?? (direccion === "entrante" ? str(m.from_user_id) : str(m.to_user_id));
-  const usuario = str(conv.username) ?? str(m.username);
+  // En los mensajes que salen (también los que se responden desde el
+  // celular) el "username" es el del propio negocio: nunca se usa ese.
+  const usuario = direccion === "entrante" ? (str(m.username) ?? str(conv.username)) : null;
   if (!telefono && !usuarioId) return null;
 
   const tipo = str(m.type) ?? "text";
@@ -254,7 +279,7 @@ function unMensaje(item: Obj, evento: string | null): MensajeWebhook | null {
     estado: direccion === "entrante" ? "recibido" : estado,
     error,
     origen: str(k.origin),
-    nombre: str(conv.contact_name) ?? str(obj(conv.kapso).contact_name) ?? str(k.contact_name),
+    nombre: [str(conv.contact_name), str(obj(conv.kapso).contact_name), str(k.contact_name)].find((n) => n && !esIdWhatsApp(n)) ?? null,
     anuncioId: esAnuncio ? str(ref.source_id) : null,
     anuncioTitulo: esAnuncio ? (str(ref.headline) ?? str(ref.body)) : null,
     kapsoConversacionId: str(conv.id),

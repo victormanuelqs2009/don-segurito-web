@@ -12,6 +12,7 @@ import type { TipoEquipo } from "@/lib/tipos";
 import {
   LimiteKapso,
   MEDIA_WA,
+  type Destino,
   conversacionesKapso,
   enviarAudio,
   enviarDocumento,
@@ -45,25 +46,32 @@ export async function enviarMensaje(conversacionId: string, formData: FormData):
   const supabase = await createClient();
   const { data: conv } = await supabase
     .from("wa_conversaciones")
-    .select("telefono, ultimo_entrante_at")
+    .select("telefono, wa_usuario_id, ultimo_entrante_at")
     .eq("id", conversacionId)
-    .maybeSingle<{ telefono: string | null; ultimo_entrante_at: string | null }>();
+    .maybeSingle<{ telefono: string | null; wa_usuario_id: string | null; ultimo_entrante_at: string | null }>();
   if (!conv) return { ok: false, error: "No se encontró el chat." };
-  if (!conv.telefono) return { ok: false, error: "Este cliente usa nombre de usuario y no muestra su número. Respóndele desde WhatsApp Business en el celular." };
+  // Sin número visible (cliente con nombre de usuario) se le escribe por su id de WhatsApp.
+  const para: Destino | null = conv.telefono
+    ? { telefono: conv.telefono }
+    : conv.wa_usuario_id
+      ? { usuarioId: conv.wa_usuario_id }
+      : null;
+  if (!para) return { ok: false, error: "Este chat no tiene número ni usuario de WhatsApp. Respóndele desde el celular." };
   if (!ventanaAbierta(conv.ultimo_entrante_at)) {
     return { ok: false, error: "Pasaron más de 24 horas desde el último mensaje del cliente. Escríbele desde WhatsApp Business en el celular." };
   }
 
   const r = hayAudio
-    ? await enviarAudio(conv.telefono, audio, responderA)
+    ? await enviarAudio(para, audio, responderA)
     : hayFoto
-      ? await enviarFoto(conv.telefono, foto, texto || undefined, responderA)
-      : await enviarTexto(conv.telefono, texto, responderA);
+      ? await enviarFoto(para, foto, texto || undefined, responderA)
+      : await enviarTexto(para, texto, responderA);
   if (!r.ok) return r;
 
   // Sin revalidar la página: el chat ya muestra el mensaje y Realtime avisa al resto.
   const { error } = await supabase.rpc("wa_registrar_mensaje", {
     p_telefono: conv.telefono,
+    p_usuario_id: conv.telefono ? null : conv.wa_usuario_id,
     p_wamid: r.wamid,
     p_direccion: "saliente",
     p_enviado_at: new Date().toISOString(),
@@ -181,7 +189,7 @@ export async function enviarPdfOrden(ordenId: string, pagoId: string | null, men
   if ("error" in pdf) return { ok: false, error: pdf.error };
 
   const pie = mensaje.trim().slice(0, 1000);
-  const r = await enviarDocumento(telefono, pdf.pdf, pdf.nombre, pie || undefined);
+  const r = await enviarDocumento({ telefono }, pdf.pdf, pdf.nombre, pie || undefined);
   if (!r.ok) return { ok: false, error: r.error, usarCelular: true };
 
   const { data: chatId, error } = await supabase.rpc("wa_registrar_mensaje", {

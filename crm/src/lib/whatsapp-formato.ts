@@ -15,10 +15,21 @@ export function horasRestantes(ultimoEntranteAt: string | null, ahora = Date.now
   return Math.max(0, Math.floor((new Date(ultimoEntranteAt).getTime() + VENTANA_MS - ahora) / 3600000));
 }
 
+/** Aviso para los mensajes que WhatsApp no entrega a la API. */
+export const NO_SOPORTADO = "Mensaje que WhatsApp no pasa al CRM (míralo en el celular)";
+
+/** Tipos que se muestran como aviso pequeño y no como burbuja. */
+export const TIPOS_AVISO = new Set(["unsupported", "errors", "media_placeholder", "revoke"]);
+
+/** Id de WhatsApp de quien usa nombre de usuario (BSUID), p. ej. "CO.1739793537494796". No es un nombre. */
+export function esIdWhatsApp(t: string): boolean {
+  return /^[A-Z]{2}\.[0-9A-Za-z]+$/.test(t.trim());
+}
+
 /** Nombre para mostrar: cliente del CRM, nombre de WhatsApp (si tiene letras), número o @usuario. */
 export function nombreChat(c: { clienteNombre?: string | null; nombre: string | null; telefono: string | null; usuario: string | null }): string {
   if (c.clienteNombre) return c.clienteNombre;
-  if (c.nombre && /\p{L}/u.test(c.nombre)) return c.nombre;
+  if (c.nombre && /\p{L}/u.test(c.nombre) && !esIdWhatsApp(c.nombre)) return c.nombre;
   if (c.telefono) return formatoTelefono(c.telefono);
   return c.usuario ? `@${c.usuario}` : "Contacto";
 }
